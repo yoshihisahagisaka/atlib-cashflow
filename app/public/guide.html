@@ -40,15 +40,18 @@
 <nav class="app-nav">
   <div class="brand">atLIB 資金繰り管理</div>
   <div class="links">
-    <a href="/dashboard.html">ダッシュボード</a>
     <a href="/contracts.html">契約マスタ</a>
+    <a href="/freee-import.html">freee実績取込</a>
+    <a href="/contract-suggestions.html">契約マスタ提案</a>
+    <span class="nav-sep" aria-hidden="true"></span>
+    <a href="/dashboard.html">ダッシュボード</a>
     <a href="/monthly.html">月次資金繰り表</a>
     <a href="/daily.html">日次キャッシュ推移</a>
     <a href="/actuals.html">実績・予実比較</a>
     <a href="/strac.html">STRAC分析</a>
-    <a href="/freee-import.html">freee実績取込</a>
-    <a href="/contract-suggestions.html">契約マスタ提案</a>
+    <span class="nav-sep" aria-hidden="true"></span>
     <a href="/excel-import.html">Excel契約マスタ取込</a>
+    <span class="nav-sep" aria-hidden="true"></span>
     <a href="/users.html">ユーザー管理</a>
     <a href="/settings.html">設定</a>
     <a href="/guide.html" class="active">使い方ガイド</a>
@@ -95,7 +98,7 @@
       <li>契約の終了処理（ステータスを「終了予定」「停止」にする）をするとき</li>
       <li>頻度や開始月など、金額以外の条件を変更するとき</li>
     </ul>
-    <p>既存契約の<strong>金額の微修正（外注費の実額変動など）は手で追いかける必要はなく</strong>、毎月ステップ3の<a href="/contract-suggestions.html">契約マスタ提案</a>で「金額が変わった」候補として自動的に出てくるので、そこでまとめて反映してください。</p>
+    <p>既存契約の<strong>金額の微修正（外注費の実額変動など）は、実績が判明し次第ここで直接更新して予測精度を上げる運用でも構いません</strong>。更新し忘れた差分があっても、毎月ステップ3の<a href="/contract-suggestions.html">契約マスタ提案</a>で「金額が変わった」候補として自動的に出てくるので、そこで見落としを回収できます。</p>
   </div>
 
   <div class="card">
@@ -111,7 +114,7 @@
           <tr><td><a href="/contract-suggestions.html">契約マスタ提案</a></td><td><strong>毎月</strong></td><td>契約マスタとの差分（新規・金額変化）をレビューして反映</td></tr>
           <tr><td><a href="/actuals.html">実績・予実比較</a></td><td>例外時のみ</td><td>freeeに載らない実績の手動調整、実績推移の確認</td></tr>
           <tr><td><a href="/strac.html">STRAC分析</a></td><td>随時</td><td>売上高・変動費・限界利益・固定費・経常利益の構造をSTRAC図で確認</td></tr>
-          <tr><td><a href="/contracts.html">契約マスタ</a></td><td>変更発生時のみ</td><td>契約の新規追加・終了処理・条件変更</td></tr>
+          <tr><td><a href="/contracts.html">契約マスタ</a></td><td><strong>随時（実績が分かり次第）</strong></td><td>契約の新規追加・終了処理・条件変更、実績に合わせた金額更新</td></tr>
           <tr><td><a href="/excel-import.html">Excel契約マスタ取込</a></td><td>初期構築時のみ</td><td>資金繰り表Excelから契約マスタを一括投入（通常は再利用しない）</td></tr>
           <tr><td><a href="/settings.html">設定</a></td><td>ほぼ使わない</td><td>予測開始残高・中分類の引落/入金日ルールの調整</td></tr>
         </tbody>

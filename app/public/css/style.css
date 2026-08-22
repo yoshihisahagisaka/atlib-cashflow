@@ -47,6 +47,12 @@ body {
   flex-wrap: wrap;
 }
 
+.app-nav .nav-sep {
+  width: 1px;
+  height: 1.1rem;
+  background: rgba(255, 255, 255, 0.25);
+}
+
 .app-nav a {
   color: #d1d5db;
   text-decoration: none;

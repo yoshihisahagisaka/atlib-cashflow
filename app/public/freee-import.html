@@ -11,14 +11,18 @@
 <nav class="app-nav">
   <div class="brand">atLIB 資金繰り管理</div>
   <div class="links">
-    <a href="/dashboard.html">ダッシュボード</a>
     <a href="/contracts.html">契約マスタ</a>
+    <a href="/freee-import.html" class="active">freee実績取込</a>
+    <a href="/contract-suggestions.html">契約マスタ提案</a>
+    <span class="nav-sep" aria-hidden="true"></span>
+    <a href="/dashboard.html">ダッシュボード</a>
     <a href="/monthly.html">月次資金繰り表</a>
     <a href="/daily.html">日次キャッシュ推移</a>
     <a href="/actuals.html">実績・予実比較</a>
     <a href="/strac.html">STRAC分析</a>
-    <a href="/freee-import.html" class="active">freee実績取込</a>
-    <a href="/contract-suggestions.html">契約マスタ提案</a>
+    <span class="nav-sep" aria-hidden="true"></span>
+    <a href="/excel-import.html">Excel契約マスタ取込</a>
+    <span class="nav-sep" aria-hidden="true"></span>
     <a href="/users.html">ユーザー管理</a>
     <a href="/settings.html">設定</a>
     <a href="/guide.html">使い方ガイド</a>
@@ -28,7 +32,7 @@
 
 <div class="page page-narrow">
   <h1>freee実績取込</h1>
-  <p class="info-message">freee会計の「損益レポート」をCSVエクスポートしたファイルを毎月取り込むと、「勘定科目」別の内訳が中分類にマッピングされ<a href="/actuals.html">実績・予実比較</a>へ自動反映されます。0円の月は「未発生」とみなし取り込みません。同じ月を再取込すると上書きされます。</p>
+  <p class="info-message">freee会計の「取引」一覧（推奨）をCSVエクスポートしたファイルを毎月取り込むと、「勘定科目」別の内訳が中分類にマッピングされ<a href="/actuals.html">実績・予実比較</a>へ自動反映されます。0円の月は「未発生」とみなし取り込みません。同じ月を再取込すると上書きされます。</p>
 
   <div class="card">
     <h2>CSVを取り込む</h2>

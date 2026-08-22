@@ -14,6 +14,11 @@
   .fix-badge-fixed { background:#d9f5ee; color:var(--color-accent-dark); }
   .fix-badge-live { background:#f0eee7; color:var(--text-muted, #898781); }
   .cell-sub { font-size:0.75rem; opacity:0.75; margin-top:0.1rem; }
+  #trend-table th:first-child, #trend-table td:first-child {
+    position: sticky; left: 0; background: #fff; border-right: 1px solid var(--color-border);
+  }
+  details.card summary { cursor: pointer; font-weight: 600; color: var(--color-primary); }
+  details.card[open] summary { margin-bottom: 1rem; }
   .viz-root {
     color-scheme: light;
     --surface-1: #fcfcfb;
@@ -64,15 +69,18 @@
 <nav class="app-nav">
   <div class="brand">atLIB 資金繰り管理</div>
   <div class="links">
-    <a href="/dashboard.html">ダッシュボード</a>
     <a href="/contracts.html">契約マスタ</a>
+    <a href="/freee-import.html">freee実績取込</a>
+    <a href="/contract-suggestions.html">契約マスタ提案</a>
+    <span class="nav-sep" aria-hidden="true"></span>
+    <a href="/dashboard.html">ダッシュボード</a>
     <a href="/monthly.html">月次資金繰り表</a>
     <a href="/daily.html">日次キャッシュ推移</a>
     <a href="/actuals.html" class="active">実績・予実比較</a>
     <a href="/strac.html">STRAC分析</a>
-    <a href="/freee-import.html">freee実績取込</a>
-    <a href="/contract-suggestions.html">契約マスタ提案</a>
+    <span class="nav-sep" aria-hidden="true"></span>
     <a href="/excel-import.html">Excel契約マスタ取込</a>
+    <span class="nav-sep" aria-hidden="true"></span>
     <a href="/users.html">ユーザー管理</a>
     <a href="/settings.html">設定</a>
     <a href="/guide.html">使い方ガイド</a>
@@ -82,29 +90,8 @@
 
 <div class="page">
   <h1>実績・予実比較</h1>
-  <p class="info-message">実績は基本的に<a href="/freee-import.html">freee実績取込</a>で自動反映されます。このページの下の入力欄は、freeeに載らない調整など<strong>例外的なケース専用</strong>の手動入力です（毎月使うものではありません）。中分類ごとに実際の入出金額を入力すると、契約マスタから計算した予測との差異が自動計算されます。未入力のカテゴリは「未入力」と表示され、0円実績とは区別されます。</p>
-  <p class="info-message">実績金額は税込み（実際に動いたキャッシュ額）で統一されています。ただし過去に取り込んだ実績は税抜きのまま残っている場合があります（対象月のfreee取引一覧CSVを再取込みすると税込みに更新されます）。</p>
-  <p class="info-message">「予測」は契約マスタから日々変わりうるライブ計算です。月初・月末など任意のタイミングで<strong>予算を確定</strong>すると、その月の予測が固定され、以後は契約マスタを編集しても過去の予実比較が変わらなくなります。</p>
-
-  <div class="card">
-    <div class="form-row" style="max-width:220px">
-      <label for="month-picker">対象月</label>
-      <input type="month" id="month-picker" />
-    </div>
-    <p class="fix-status">
-      <span id="fix-status-text"></span>
-      <button class="btn btn-secondary btn-small" id="fix-btn" style="margin-left:0.6rem">この月の予算を確定する</button>
-    </p>
-    <div class="error-message" id="load-error"></div>
-    <div class="table-scroll">
-      <table>
-        <thead>
-          <tr><th>中分類</th><th class="num">予測</th><th class="num">実績</th><th class="num">差異</th><th class="num">差異率</th><th>操作</th></tr>
-        </thead>
-        <tbody id="variance-rows"></tbody>
-      </table>
-    </div>
-  </div>
+  <p class="info-message">実績は基本的に<a href="/freee-import.html">freee実績取込</a>で自動反映されます。下部の「例外調整」は、freeeに載らない調整など<strong>例外的なケース専用</strong>の手動入力です（毎月使うものではありません）。</p>
+  <p class="info-message">「予測」は契約マスタから日々変わりうるライブ計算です。月初・月末など任意のタイミングで<strong>予算を確定</strong>すると、その月の予測が固定され、以後は契約マスタを編集しても過去の予実比較が変わらなくなります（確定操作は下部の「例外調整」内から行えます）。</p>
 
   <div class="card chart-card">
     <h2>予実差異の推移</h2>
@@ -118,12 +105,36 @@
 
   <div class="card">
     <h2>実績推移（予測併記）</h2>
-    <p class="info-message">記録済みの実績を月ごとに一覧表示します。契約マスタの予測期間より前の月（例: 契約開始前の過去実績）も含めた全期間の推移を確認できます。列見出しの「確定」「未確定」は、その月の予算が確定済みかどうかを表します。</p>
+    <p class="info-message">記録済みの実績を月ごとに一覧表示します。契約マスタの予測期間より前の月（例: 契約開始前の過去実績）も含めた全期間の推移を確認できます。行見出しの「確定」「未確定」は、その月の予算が確定済みかどうかを表します。</p>
     <div class="error-message" id="trend-error"></div>
     <div class="table-scroll">
       <table id="trend-table"></table>
     </div>
   </div>
+
+  <details class="card">
+    <summary>例外調整：freeeに載らない実績を手入力する（通常は不要）</summary>
+    <div>
+      <p class="info-message">実績金額は税込み（実際に動いたキャッシュ額）で統一されています。ただし過去に取り込んだ実績は税抜きのまま残っている場合があります（対象月のfreee取引一覧CSVを再取込みすると税込みに更新されます）。中分類ごとに実際の入出金額を入力すると、契約マスタから計算した予測との差異が自動計算されます。未入力のカテゴリは「未入力」と表示され、0円実績とは区別されます。</p>
+      <div class="form-row" style="max-width:220px">
+        <label for="month-picker">対象月</label>
+        <input type="month" id="month-picker" />
+      </div>
+      <p class="fix-status">
+        <span id="fix-status-text"></span>
+        <button class="btn btn-secondary btn-small" id="fix-btn" style="margin-left:0.6rem">この月の予算を確定する</button>
+      </p>
+      <div class="error-message" id="load-error"></div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th>中分類</th><th class="num">予測</th><th class="num">実績</th><th class="num">差異</th><th class="num">差異率</th><th>操作</th></tr>
+          </thead>
+          <tbody id="variance-rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </details>
 </div>
 
 <script>
@@ -380,12 +391,10 @@ async function loadTrend() {
     const categoriesWithActuals = [...new Set(data.variance.filter((v) => v.actualAmount !== null).map((v) => v.category))].sort();
     const byKey = new Map(data.variance.map((v) => [`${v.yearMonth}|${v.category}`, v]));
 
-    const head = `<thead><tr><th>中分類</th>${data.months.map((m) => `
-      <th class="num">${monthLabel(m)}${fixedSet.has(m) ? '<span class="fix-badge fix-badge-fixed">確定</span>' : '<span class="fix-badge fix-badge-live">未確定</span>'}</th>
-    `).join('')}</tr></thead>`;
+    const head = `<thead><tr><th>月</th>${categoriesWithActuals.map((c) => `<th class="num">${c}</th>`).join('')}</tr></thead>`;
 
-    const body = categoriesWithActuals.map((category) => {
-      const cells = data.months.map((m) => {
+    const body = data.months.map((m) => {
+      const cells = categoriesWithActuals.map((category) => {
         const v = byKey.get(`${m}|${category}`);
         if (!v || v.actualAmount === null) return `<td class="num">—</td>`;
         return `<td class="num ${varianceClass(v.variance)}">
@@ -393,7 +402,8 @@ async function loadTrend() {
           <div class="cell-sub">予測 ${yen(v.forecastAmount)}（${yenSigned(v.variance)}）</div>
         </td>`;
       }).join('');
-      return `<tr><td>${category}</td>${cells}</tr>`;
+      const badge = fixedSet.has(m) ? '<span class="fix-badge fix-badge-fixed">確定</span>' : '<span class="fix-badge fix-badge-live">未確定</span>';
+      return `<tr><td>${monthLabel(m)}${badge}</td>${cells}</tr>`;
     }).join('');
 
     document.getElementById('trend-table').innerHTML = head + `<tbody>${body}</tbody>`;
