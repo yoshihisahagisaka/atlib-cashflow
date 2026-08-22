@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>契約マスタ提案｜atLIB 資金繰り管理</title>
+<link rel="stylesheet" href="/css/style.css" />
+<script src="/js/auth-nav.js"></script>
+<style>
+  tr.status-new { background: rgba(220, 38, 38, 0.06); }
+  tr.status-amount_changed { background: rgba(217, 119, 6, 0.08); }
+  tr.status-matches { opacity: 0.6; }
+  table.hide-matches tr.status-matches { display: none; }
+  .toggle-row { display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; color: var(--color-muted, #6b7280); margin-bottom: 0.75rem; }
+  .toggle-row input { width: auto; }
+  .warn-badge { display:inline-block; background:#fef3c7; color:#92400e; border-radius:4px; padding:1px 6px; font-size:0.75rem; margin-left:4px; }
+  .replace-badge { display:inline-block; background:#dbeafe; color:#1e40af; border-radius:4px; padding:1px 6px; font-size:0.75rem; margin-left:4px; }
+  #suggestion-table { table-layout: auto; }
+  #suggestion-table td, #suggestion-table th { white-space: normal; }
+  td input, td select { box-sizing:border-box; font-size:0.85rem; }
+  .f-category { width: 100%; min-width: 150px; }
+  .f-major { width: 100%; min-width: 80px; }
+  .f-amount { width: 100%; min-width: 120px; }
+  .f-frequency { width: 100%; min-width: 90px; }
+  .f-start { width: 100%; min-width: 140px; }
+  td.months { font-size:0.75rem; color:var(--color-muted, #6b7280); white-space:nowrap; }
+</style>
+</head>
+<body>
+<nav class="app-nav">
+  <div class="brand">atLIB 資金繰り管理</div>
+  <div class="links">
+    <a href="/dashboard.html">ダッシュボード</a>
+    <a href="/contracts.html">契約マスタ</a>
+    <a href="/monthly.html">月次資金繰り表</a>
+    <a href="/daily.html">日次キャッシュ推移</a>
+    <a href="/actuals.html">実績・予実比較</a>
+    <a href="/strac.html">STRAC分析</a>
+    <a href="/freee-import.html">freee実績取込</a>
+    <a href="/contract-suggestions.html" class="active">契約マスタ提案</a>
+    <a href="/excel-import.html">Excel契約マスタ取込</a>
+    <a href="/users.html">ユーザー管理</a>
+    <a href="/settings.html">設定</a>
+    <a href="/guide.html">使い方ガイド</a>
+    <a href="#" id="nav-logout">ログアウト</a>
+  </div>
+</nav>
+
+<div class="page">
+  <h1>契約マスタ提案</h1>
+  <p class="info-message">freeeの「取引」一覧CSVから継続的な入出金パターンを検出し、契約マスタとの差分を提示します。<strong>毎月、freeeエクスポート後にこのページで差分をレビューするのが基本の運用フロー</strong>です（<a href="/guide.html">使い方ガイド</a>参照）。契約マスタと一致している取引先はデフォルトで一覧から隠れるので、新規・金額変化のあった差分だけを確認できます。<strong>チェックした行のみ</strong>契約マスタに反映されます（自動では反映されません）。反映前に金額・頻度・開始月・中分類は自由に編集できます。</p>
+
+  <div class="card">
+    <h2>CSVを解析する</h2>
+    <div class="form-row">
+      <label for="csv-file">freee 取引一覧 CSV</label>
+      <input type="file" id="csv-file" accept=".csv" />
+    </div>
+    <div class="error-message" id="analyze-error"></div>
+    <button class="btn" id="analyze-btn">解析する</button>
+  </div>
+
+  <div class="card" id="result-card" style="display:none">
+    <h2>検出結果</h2>
+    <p class="info-message" id="replacement-summary"></p>
+    <label class="toggle-row"><input type="checkbox" id="hide-matches-toggle" checked /> 既存契約と一致した項目を隠す（新規・金額変化のみ表示）</label>
+    <div class="error-message" id="apply-error"></div>
+    <div class="success-message" id="apply-success"></div>
+    <div class="table-scroll">
+      <table id="suggestion-table" class="hide-matches">
+        <thead>
+          <tr>
+            <th></th>
+            <th>状態</th>
+            <th>取引先</th>
+            <th>中分類</th>
+            <th>大分類</th>
+            <th class="num">金額</th>
+            <th>頻度</th>
+            <th>開始月</th>
+            <th>観測月</th>
+            <th>既存契約との対応</th>
+          </tr>
+        </thead>
+        <tbody id="suggestion-rows"></tbody>
+      </table>
+    </div>
+    <div class="actions" style="margin-top:1rem">
+      <button class="btn" id="apply-btn">選択した項目を契約マスタに反映</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const yen = (n) => new Intl.NumberFormat('ja-JP').format(n) + '円';
+const STATUS_LABELS = { new: '🆕 新規候補', matches: '✅ 既存と一致', amount_changed: '⚠️ 金額が乖離' };
+
+async function fetchJson(url, opts) {
+  const res = await fetch(url, opts);
+  if (!res.ok) {
+    let message = res.statusText;
+    try { const body = await res.json(); message = body.error || message; } catch (_e) {}
+    throw new Error(message);
+  }
+  if (res.status === 204) return null;
+  return res.json();
+}
+
+let state = { suggestions: [], replacementGroups: [] };
+
+function replacementLabelFor(s) {
+  if (!s.possibleReplacementForContractId) return '';
+  const group = state.replacementGroups.find((g) => g.existingContractId === s.possibleReplacementForContractId);
+  return group ? `<span class="replace-badge">「${group.existingCounterparty}」の内訳候補</span>` : '';
+}
+
+function renderRow(s) {
+  const matchedInfo = s.matchedContractId
+    ? `契約No.${s.matchedContractId}（${yen(s.matchedContractAmount)}）`
+    : '—';
+  const categoryWarn = s.categoryMapped ? '' : '<span class="warn-badge">要確認: freee科目未マッピング</span>';
+
+  return `
+    <tr class="status-${s.status}" data-key="${encodeURIComponent(s.key)}">
+      <td><input type="checkbox" class="row-check" /></td>
+      <td>${STATUS_LABELS[s.status] || s.status}</td>
+      <td>
+        ${s.counterparty}
+        <div style="font-size:0.75rem;color:var(--color-muted,#6b7280)">freee: ${s.freeeCategory}</div>
+        ${replacementLabelFor(s)}
+      </td>
+      <td><input type="text" class="f-category" value="${s.suggestedCategory}" />${categoryWarn}</td>
+      <td>
+        <select class="f-major">
+          <option value="入金" ${s.suggestedMajorCategory === '入金' ? 'selected' : ''}>入金</option>
+          <option value="出金" ${s.suggestedMajorCategory === '出金' ? 'selected' : ''}>出金</option>
+          <option value="財務" ${s.suggestedMajorCategory === '財務' ? 'selected' : ''}>財務</option>
+        </select>
+      </td>
+      <td><input type="number" class="f-amount num" min="0" step="1" value="${s.suggestedAmount}" /></td>
+      <td>
+        <select class="f-frequency">
+          <option value="月次" ${s.suggestedFrequency === '月次' ? 'selected' : ''}>月次</option>
+          <option value="単発" ${s.suggestedFrequency === '単発' ? 'selected' : ''}>単発</option>
+          <option value="四半期" ${s.suggestedFrequency === '四半期' ? 'selected' : ''}>四半期</option>
+          <option value="年次" ${s.suggestedFrequency === '年次' ? 'selected' : ''}>年次</option>
+        </select>
+      </td>
+      <td><input type="month" class="f-start" value="${s.suggestedStartMonth}" /></td>
+      <td class="months">${s.occurrenceMonths.join(', ')}</td>
+      <td>${matchedInfo}</td>
+    </tr>
+  `;
+}
+
+function render() {
+  document.getElementById('result-card').style.display = state.suggestions.length > 0 ? '' : 'none';
+  document.getElementById('suggestion-rows').innerHTML = state.suggestions.map(renderRow).join('');
+  document.getElementById('replacement-summary').textContent = state.replacementGroups.length > 0
+    ? `置き換え候補: ${state.replacementGroups.map((g) => `「${g.existingCounterparty}」→${g.newSuggestionKeys.length}件の個別契約`).join(' / ')}`
+    : '置き換え候補は検出されませんでした。';
+}
+
+document.getElementById('hide-matches-toggle').addEventListener('change', (e) => {
+  document.getElementById('suggestion-table').classList.toggle('hide-matches', e.target.checked);
+});
+
+document.getElementById('analyze-btn').addEventListener('click', async () => {
+  const errorEl = document.getElementById('analyze-error');
+  errorEl.textContent = '';
+  document.getElementById('apply-success').textContent = '';
+  const fileInput = document.getElementById('csv-file');
+  const file = fileInput.files[0];
+  if (!file) {
+    errorEl.textContent = 'CSVファイルを選択してください';
+    return;
+  }
+  try {
+    const buf = await file.arrayBuffer();
+    const res = await fetch('/api/contracts/suggestions/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: buf,
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.error || res.statusText);
+    }
+    state = await res.json();
+    render();
+  } catch (err) {
+    errorEl.textContent = err.message;
+  }
+});
+
+document.getElementById('apply-btn').addEventListener('click', async () => {
+  const errorEl = document.getElementById('apply-error');
+  const successEl = document.getElementById('apply-success');
+  errorEl.textContent = '';
+  successEl.textContent = '';
+
+  const rows = [...document.querySelectorAll('#suggestion-rows tr')];
+  const items = [];
+  for (const tr of rows) {
+    const checkbox = tr.querySelector('.row-check');
+    if (!checkbox.checked) continue;
+    const key = decodeURIComponent(tr.dataset.key);
+    const suggestion = state.suggestions.find((s) => s.key === key);
+    items.push({
+      counterparty: suggestion.counterparty,
+      category: tr.querySelector('.f-category').value.trim(),
+      majorCategory: tr.querySelector('.f-major').value,
+      amount: Number(tr.querySelector('.f-amount').value),
+      frequency: tr.querySelector('.f-frequency').value,
+      startMonth: tr.querySelector('.f-start').value,
+      note: `取引一覧CSVからの提案を反映（freee勘定科目: ${suggestion.freeeCategory}）`,
+      replaceContractId: suggestion.possibleReplacementForContractId,
+    });
+  }
+
+  if (items.length === 0) {
+    errorEl.textContent = '反映する項目を1件以上選択してください';
+    return;
+  }
+
+  try {
+    const result = await fetchJson('/api/contracts/suggestions/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items }),
+    });
+    const parts = [`新規作成${result.createdIds.length}件`];
+    if (result.updatedIds.length > 0) parts.push(`既存契約の金額更新${result.updatedIds.length}件`);
+    if (result.stoppedContractIds.length > 0) parts.push(`既存契約の停止${result.stoppedContractIds.length}件`);
+    successEl.textContent = `反映完了: ${parts.join(' / ')}。契約マスタ画面で確認してください。`;
+  } catch (err) {
+    errorEl.textContent = err.message;
+  }
+});
+</script>
+</body>
+</html>

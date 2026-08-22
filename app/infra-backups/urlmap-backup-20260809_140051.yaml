@@ -1,0 +1,19 @@
+﻿creationTimestamp: '2026-07-03T22:32:42.640-07:00'
+defaultService: https://www.googleapis.com/compute/v1/projects/msp-zabbix/global/backendServices/msp-frontend-bes
+fingerprint: wyaE51fe2XU=
+hostRules:
+- hosts:
+  - topology.zabbix.atlib.jp
+  pathMatcher: report-matcher
+- hosts:
+  - zabbix-admin.atlib.jp
+  pathMatcher: zabbix-matcher
+id: '1369714551752565781'
+kind: compute#urlMap
+name: msp-iap-urlmap
+pathMatchers:
+- defaultService: https://www.googleapis.com/compute/v1/projects/msp-zabbix/global/backendServices/msp-frontend-bes
+  name: report-matcher
+- defaultService: https://www.googleapis.com/compute/v1/projects/msp-zabbix/global/backendServices/zabbix-admin-bes
+  name: zabbix-matcher
+selfLink: https://www.googleapis.com/compute/v1/projects/msp-zabbix/global/urlMaps/msp-iap-urlmap

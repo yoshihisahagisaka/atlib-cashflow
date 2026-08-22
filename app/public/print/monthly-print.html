@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<title>月次資金繰り表（印刷用）</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif; margin: 0; padding: 20px; color: #0b0b0b; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: #52514e; font-size: 11px; margin: 0 0 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 9px; }
+  th, td { border-bottom: 1px solid #e1e0d9; padding: 3px 4px; text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { background: #f3f4f6; color: #52514e; }
+  tr.section td { background: #f3f4f6; font-weight: 700; color: #1f3556; text-align: left; }
+  tr.total td { font-weight: 700; border-top: 1.5px solid #c3c2b7; }
+</style>
+</head>
+<body>
+  <h1>月次資金繰り表</h1>
+  <p class="sub" id="period"></p>
+  <table id="monthly-table"></table>
+
+<script>
+const yen = (n) => (n < 0 ? '-' : '') + new Intl.NumberFormat('ja-JP').format(Math.abs(n));
+const DANGER_LABELS = { shortage: '⛔ショート', critical: '⛔緊急', danger: '🔴危険', caution: '🟡注意', safe: '🟢安全' };
+const INCOME_CATEGORY_GROUPS = { running: ['売上-ランニング', '売上-新規'], spot: ['売上-スポット'], grant: ['助成金'] };
+const FINANCE_CATEGORY_GROUPS = { borrowingIncome: ['借入金'], principalRepayment: ['借入返済-元金'], interest: ['借入返済-利息'] };
+function monthLabel(ym) { const [y, m] = ym.split('-'); return `${y}/${Number(m)}`; }
+function anyActual(actualCategories, categories) { return categories.some((c) => actualCategories.includes(c)); }
+
+function row(label, cells, cls, actualFlags) {
+  const flags = actualFlags || [];
+  return `<tr class="${cls || ''}"><td>${label}</td>${cells.map((v, i) => `<td>${yen(v)}${flags[i] ? '*' : ''}</td>`).join('')}</tr>`;
+}
+function sectionRow(label, colCount) {
+  return `<tr class="section"><td colspan="${colCount + 1}">${label}</td></tr>`;
+}
+
+async function main() {
+  const res = await fetch('/api/forecast/monthly');
+  const data = await res.json();
+  const { months, summaries } = data;
+
+  document.getElementById('period').textContent =
+    `対象期間: ${monthLabel(months[0])} 〜 ${monthLabel(months[months.length - 1])}｜出力日: ${new Date().toLocaleDateString('ja-JP')}`;
+
+  const colCount = months.length;
+  const head = `<thead><tr><th>科目</th>${months.map((m) => `<th>${monthLabel(m)}</th>`).join('')}</tr></thead>`;
+
+  const body = [];
+  body.push(row('前月繰越残高', summaries.map((s) => s.openingBalance)));
+  body.push(sectionRow('【営業収入】', colCount));
+  body.push(row('ランニング売上入金', summaries.map((s) => s.income.running), null,
+    summaries.map((s) => anyActual(s.actualCategories, INCOME_CATEGORY_GROUPS.running))));
+  body.push(row('スポット売上入金', summaries.map((s) => s.income.spot), null,
+    summaries.map((s) => anyActual(s.actualCategories, INCOME_CATEGORY_GROUPS.spot))));
+  body.push(row('助成金・その他入金', summaries.map((s) => s.income.grant), null,
+    summaries.map((s) => anyActual(s.actualCategories, INCOME_CATEGORY_GROUPS.grant))));
+  body.push(row('営業収入合計', summaries.map((s) => s.income.total), 'total'));
+  body.push(sectionRow('【営業支出】', colCount));
+  (summaries[0] ? summaries[0].expense.rows.map((r) => r.label) : []).forEach((label, idx) => {
+    body.push(row(label, summaries.map((s) => s.expense.rows[idx].amount), null,
+      summaries.map((s) => anyActual(s.actualCategories, s.expense.rows[idx].categories))));
+  });
+  body.push(row('営業支出合計', summaries.map((s) => s.expense.total), 'total'));
+  body.push(row('営業収支', summaries.map((s) => s.operatingBalance), 'total'));
+  body.push(sectionRow('【財務収支】', colCount));
+  body.push(row('財務収支', summaries.map((s) => s.finance.total), 'total'));
+  body.push(row('月末残高（予測）', summaries.map((s) => s.closingBalance), 'total'));
+  body.push(row('月中最低残高', summaries.map((s) => s.waterfall.afterPayroll)));
+  body.push(`<tr><td>判定</td>${summaries.map((s) => `<td>${DANGER_LABELS[s.dangerLevel]}</td>`).join('')}</tr>`);
+
+  document.getElementById('monthly-table').innerHTML = head + `<tbody>${body.join('')}</tbody>` +
+    `<caption style="caption-side:bottom;text-align:left;font-size:9px;color:#52514e;padding-top:8px">* は記録済みの実績値（契約マスタの予測値ではない）</caption>`;
+  window.__renderComplete = true;
+}
+main();
+</script>
+</body>
+</html>

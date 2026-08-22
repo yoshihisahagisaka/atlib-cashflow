@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>実績・予実比較｜atLIB 資金繰り管理</title>
+<link rel="stylesheet" href="/css/style.css" />
+<script src="/js/auth-nav.js"></script>
+<style>
+  td.negative { color: var(--color-danger); }
+  td.positive { color: var(--color-accent-dark); }
+  .fix-status { font-size: 0.85rem; color: var(--text-secondary, #52514e); }
+  .fix-badge { display:inline-block; margin-left:0.4rem; border-radius:3px; padding:0.05rem 0.35rem; font-size:0.68rem; font-weight:700; vertical-align:middle; }
+  .fix-badge-fixed { background:#d9f5ee; color:var(--color-accent-dark); }
+  .fix-badge-live { background:#f0eee7; color:var(--text-muted, #898781); }
+  .cell-sub { font-size:0.75rem; opacity:0.75; margin-top:0.1rem; }
+  .viz-root {
+    color-scheme: light;
+    --surface-1: #fcfcfb;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted: #898781;
+    --gridline: #e1e0d9;
+    --baseline: #c3c2b7;
+    --series-1: #2a78d6; /* 予測合計 */
+    --series-2: #eb6834; /* 実績合計 */
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-1: #1a1a19;
+      --text-primary: #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted: #898781;
+      --gridline: #2c2c2a;
+      --baseline: #383835;
+      --series-1: #3987e5;
+      --series-2: #d95926;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-1: #1a1a19;
+    --text-primary: #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted: #898781;
+    --gridline: #2c2c2a;
+    --baseline: #383835;
+    --series-1: #3987e5;
+    --series-2: #d95926;
+  }
+  .chart-card { background: var(--surface-1); }
+  .chart-legend { display: flex; gap: 1.5rem; font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 0.5rem; }
+  .chart-legend .swatch { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 0.4rem; vertical-align: middle; }
+  .chart-wrap { position: relative; }
+  .chart-tooltip {
+    position: absolute; pointer-events: none; background: var(--color-primary); color: #fff;
+    border-radius: 6px; padding: 0.5rem 0.7rem; font-size: 0.78rem; line-height: 1.4;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.25); opacity: 0; transition: opacity 0.1s; white-space: nowrap; z-index: 5;
+  }
+</style>
+</head>
+<body>
+<nav class="app-nav">
+  <div class="brand">atLIB 資金繰り管理</div>
+  <div class="links">
+    <a href="/dashboard.html">ダッシュボード</a>
+    <a href="/contracts.html">契約マスタ</a>
+    <a href="/monthly.html">月次資金繰り表</a>
+    <a href="/daily.html">日次キャッシュ推移</a>
+    <a href="/actuals.html" class="active">実績・予実比較</a>
+    <a href="/strac.html">STRAC分析</a>
+    <a href="/freee-import.html">freee実績取込</a>
+    <a href="/contract-suggestions.html">契約マスタ提案</a>
+    <a href="/excel-import.html">Excel契約マスタ取込</a>
+    <a href="/users.html">ユーザー管理</a>
+    <a href="/settings.html">設定</a>
+    <a href="/guide.html">使い方ガイド</a>
+    <a href="#" id="nav-logout">ログアウト</a>
+  </div>
+</nav>
+
+<div class="page">
+  <h1>実績・予実比較</h1>
+  <p class="info-message">実績は基本的に<a href="/freee-import.html">freee実績取込</a>で自動反映されます。このページの下の入力欄は、freeeに載らない調整など<strong>例外的なケース専用</strong>の手動入力です（毎月使うものではありません）。中分類ごとに実際の入出金額を入力すると、契約マスタから計算した予測との差異が自動計算されます。未入力のカテゴリは「未入力」と表示され、0円実績とは区別されます。</p>
+  <p class="info-message">実績金額は税込み（実際に動いたキャッシュ額）で統一されています。ただし過去に取り込んだ実績は税抜きのまま残っている場合があります（対象月のfreee取引一覧CSVを再取込みすると税込みに更新されます）。</p>
+  <p class="info-message">「予測」は契約マスタから日々変わりうるライブ計算です。月初・月末など任意のタイミングで<strong>予算を確定</strong>すると、その月の予測が固定され、以後は契約マスタを編集しても過去の予実比較が変わらなくなります。</p>
+
+  <div class="card">
+    <div class="form-row" style="max-width:220px">
+      <label for="month-picker">対象月</label>
+      <input type="month" id="month-picker" />
+    </div>
+    <p class="fix-status">
+      <span id="fix-status-text"></span>
+      <button class="btn btn-secondary btn-small" id="fix-btn" style="margin-left:0.6rem">この月の予算を確定する</button>
+    </p>
+    <div class="error-message" id="load-error"></div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>中分類</th><th class="num">予測</th><th class="num">実績</th><th class="num">差異</th><th class="num">差異率</th><th>操作</th></tr>
+        </thead>
+        <tbody id="variance-rows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card chart-card">
+    <h2>予実差異の推移</h2>
+    <p class="info-message">記録済みの実績がある月について、予測合計（確定済みの月は確定値、未確定の月は契約マスタの現在値）と実績合計の推移を表示します。</p>
+    <div class="chart-legend">
+      <span><span class="swatch" style="background:var(--series-1)"></span>予測合計</span>
+      <span><span class="swatch" style="background:var(--series-2)"></span>実績合計</span>
+    </div>
+    <div class="chart-wrap viz-root" id="variance-chart-wrap"></div>
+  </div>
+
+  <div class="card">
+    <h2>実績推移（予測併記）</h2>
+    <p class="info-message">記録済みの実績を月ごとに一覧表示します。契約マスタの予測期間より前の月（例: 契約開始前の過去実績）も含めた全期間の推移を確認できます。列見出しの「確定」「未確定」は、その月の予算が確定済みかどうかを表します。</p>
+    <div class="error-message" id="trend-error"></div>
+    <div class="table-scroll">
+      <table id="trend-table"></table>
+    </div>
+  </div>
+</div>
+
+<script>
+const yen = (n) => {
+  if (n === null || n === undefined) return '—';
+  return (n < 0 ? '-' : '') + new Intl.NumberFormat('ja-JP').format(Math.abs(n)) + '円';
+};
+const yenSigned = (n) => (n === null || n === undefined) ? '—' : (n >= 0 ? '+' : '') + yen(n);
+const pct = (n) => (n === null || n === undefined) ? '—' : (n * 100).toFixed(1) + '%';
+
+async function fetchJson(url, opts) {
+  const res = await fetch(url, opts);
+  if (!res.ok) {
+    let message = res.statusText;
+    try { const body = await res.json(); message = body.error || message; } catch (_e) {}
+    throw new Error(message);
+  }
+  if (res.status === 204) return null;
+  return res.json();
+}
+
+function currentMonth() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function formatFixedAt(s) {
+  if (!s) return '';
+  return s.replace('T', ' ').slice(0, 16);
+}
+
+async function saveActual(month, category, amount) {
+  await fetchJson('/api/actuals', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ yearMonth: month, category, amount, note: null }),
+  });
+}
+
+async function clearActual(month, category) {
+  await fetchJson(`/api/actuals/${month}/${encodeURIComponent(category)}`, { method: 'DELETE' });
+}
+
+function varianceClass(v) {
+  if (v === null) return '';
+  return v < 0 ? 'negative' : 'positive';
+}
+
+let currentMonthFixed = false;
+
+async function loadMonth() {
+  const month = document.getElementById('month-picker').value;
+  const errorEl = document.getElementById('load-error');
+  errorEl.textContent = '';
+  try {
+    const data = await fetchJson('/api/actuals/variance/' + month);
+
+    currentMonthFixed = data.fixed;
+    document.getElementById('fix-status-text').textContent = data.fixed
+      ? `確定済み（${formatFixedAt(data.fixedAt)}）`
+      : '未確定（契約マスタから自動計算中）';
+    document.getElementById('fix-btn').textContent = data.fixed ? '再確定する' : 'この月の予算を確定する';
+
+    const tbody = document.getElementById('variance-rows');
+    tbody.innerHTML = data.variance.map((v) => `
+      <tr data-category="${v.category}">
+        <td>${v.category}</td>
+        <td class="num">${yen(v.forecastAmount)}</td>
+        <td class="num">
+          <input type="number" class="actual-input" data-category="${v.category}" value="${v.actualAmount ?? ''}" placeholder="未入力" style="width:140px;display:inline-block" />
+        </td>
+        <td class="num ${varianceClass(v.variance)}">${yen(v.variance)}</td>
+        <td class="num ${varianceClass(v.variance)}">${pct(v.variancePct)}</td>
+        <td class="actions">
+          <button class="btn btn-small" data-save="${v.category}">保存</button>
+          <button class="btn btn-secondary btn-small" data-clear="${v.category}" ${v.actualAmount === null ? 'disabled' : ''}>クリア</button>
+        </td>
+      </tr>
+    `).join('');
+
+    tbody.querySelectorAll('[data-save]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const category = btn.dataset.save;
+        const input = tbody.querySelector(`input[data-category="${CSS.escape(category)}"]`);
+        const amount = Number(input.value || 0);
+        try {
+          await saveActual(month, category, amount);
+          await loadMonth();
+          await loadTrend();
+        } catch (err) {
+          errorEl.textContent = err.message;
+        }
+      });
+    });
+    tbody.querySelectorAll('[data-clear]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await clearActual(month, btn.dataset.clear);
+          await loadMonth();
+          await loadTrend();
+        } catch (err) {
+          errorEl.textContent = err.message;
+        }
+      });
+    });
+  } catch (err) {
+    errorEl.textContent = err.message;
+  }
+}
+
+document.getElementById('fix-btn').addEventListener('click', async () => {
+  const month = document.getElementById('month-picker').value;
+  const errorEl = document.getElementById('load-error');
+  if (currentMonthFixed && !confirm('既に確定済みです。契約マスタの現在の値で上書きしますか？')) return;
+  errorEl.textContent = '';
+  try {
+    await fetchJson('/api/actuals/budget-fix/' + month, { method: 'POST' });
+    await loadMonth();
+    await loadTrend();
+  } catch (err) {
+    errorEl.textContent = err.message;
+  }
+});
+
+function monthLabel(ym) {
+  const [y, m] = ym.split('-');
+  return `${y}/${Number(m)}`;
+}
+
+function renderVarianceChart(months, varianceRows) {
+  const wrap = document.getElementById('variance-chart-wrap');
+  if (months.length === 0) {
+    wrap.innerHTML = '<p class="info-message">記録済みの実績がまだありません</p>';
+    return;
+  }
+
+  // テーブルと同じ「実績が一度でも記録されたカテゴリ」だけを合算対象にする
+  // （契約マスタ上は存在するが実績が一度も記録されていないカテゴリまで合算すると、
+  // 予測合計だけが不自然に膨らみ実績合計との比較にならないため）。
+  const categoriesWithActuals = new Set(varianceRows.filter((v) => v.actualAmount !== null).map((v) => v.category));
+  const forecastByMonth = new Map(months.map((m) => [m, 0]));
+  const actualByMonth = new Map(months.map((m) => [m, 0]));
+  for (const v of varianceRows) {
+    if (!categoriesWithActuals.has(v.category)) continue;
+    forecastByMonth.set(v.yearMonth, (forecastByMonth.get(v.yearMonth) ?? 0) + v.forecastAmount);
+    actualByMonth.set(v.yearMonth, (actualByMonth.get(v.yearMonth) ?? 0) + (v.actualAmount ?? 0));
+  }
+  const forecastSeries = months.map((m) => forecastByMonth.get(m));
+  const actualSeries = months.map((m) => actualByMonth.get(m));
+
+  const width = Math.max(640, wrap.clientWidth || 640);
+  const height = 300;
+  const margin = { top: 16, right: 16, bottom: 28, left: 84 };
+  const innerW = width - margin.left - margin.right;
+  const innerH = height - margin.top - margin.bottom;
+
+  const allValues = forecastSeries.concat(actualSeries).concat([0]);
+  const min = Math.min(...allValues);
+  const max = Math.max(...allValues);
+  const pad = (max - min) * 0.1 || 1;
+  const yMin = min - pad;
+  const yMax = max + pad;
+
+  const xStep = months.length > 1 ? innerW / (months.length - 1) : innerW;
+  const xAt = (i) => margin.left + i * xStep;
+  const yAt = (v) => margin.top + innerH - ((v - yMin) / (yMax - yMin)) * innerH;
+
+  const gridCount = 5;
+  let gridLines = '';
+  let gridLabels = '';
+  for (let g = 0; g <= gridCount; g++) {
+    const v = yMin + ((yMax - yMin) * g) / gridCount;
+    const y = yAt(v);
+    gridLines += `<line x1="${margin.left}" y1="${y}" x2="${width - margin.right}" y2="${y}" stroke="var(--gridline)" stroke-width="1" />`;
+    gridLabels += `<text x="${margin.left - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="var(--text-muted)">${Math.round(v / 10000).toLocaleString()}万</text>`;
+  }
+  const zeroY = yAt(0);
+  const zeroLine = `<line x1="${margin.left}" y1="${zeroY}" x2="${width - margin.right}" y2="${zeroY}" stroke="var(--baseline)" stroke-width="1.5" />`;
+
+  function pathFor(values) {
+    return values.map((v, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i)} ${yAt(v)}`).join(' ');
+  }
+
+  const line1 = pathFor(forecastSeries);
+  const line2 = pathFor(actualSeries);
+  const points1 = forecastSeries.map((v, i) => `<circle cx="${xAt(i)}" cy="${yAt(v)}" r="3" fill="var(--series-1)" />`).join('');
+  const points2 = actualSeries.map((v, i) => `<circle cx="${xAt(i)}" cy="${yAt(v)}" r="3" fill="var(--series-2)" />`).join('');
+
+  const lastIdx = months.length - 1;
+  const endLabel1 = `<text x="${xAt(lastIdx) + 6}" y="${yAt(forecastSeries[lastIdx])}" font-size="11" fill="var(--series-1)" dominant-baseline="middle">${yen(forecastSeries[lastIdx])}</text>`;
+  const endLabel2 = `<text x="${xAt(lastIdx) + 6}" y="${yAt(actualSeries[lastIdx]) + 14}" font-size="11" fill="var(--series-2)" dominant-baseline="middle">${yen(actualSeries[lastIdx])}</text>`;
+
+  let xLabels = '';
+  months.forEach((m, i) => {
+    if (i % Math.ceil(months.length / 8) === 0 || i === lastIdx) {
+      xLabels += `<text x="${xAt(i)}" y="${height - margin.bottom + 16}" text-anchor="middle" font-size="10" fill="var(--text-muted)">${monthLabel(m)}</text>`;
+    }
+  });
+
+  let hitAreas = '';
+  months.forEach((m, i) => {
+    const x = xAt(i) - xStep / 2;
+    hitAreas += `<rect data-idx="${i}" x="${x}" y="${margin.top}" width="${xStep}" height="${innerH}" fill="transparent" class="hit-area" />`;
+  });
+
+  wrap.innerHTML = `
+    <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" style="max-width:100%">
+      ${gridLines}${gridLabels}${zeroLine}
+      <path d="${line1}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="${line2}" fill="none" stroke="var(--series-2)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      ${points1}${points2}
+      ${endLabel1}${endLabel2}
+      ${xLabels}
+      <g id="crosshair" style="display:none"><line x1="0" y1="${margin.top}" x2="0" y2="${margin.top + innerH}" stroke="var(--text-muted)" stroke-width="1" stroke-dasharray="3,3" /></g>
+      ${hitAreas}
+    </svg>
+    <div class="chart-tooltip" id="variance-chart-tooltip"></div>
+  `;
+
+  const svg = wrap.querySelector('svg');
+  const crosshair = wrap.querySelector('#crosshair');
+  const tooltipEl = wrap.querySelector('#variance-chart-tooltip');
+
+  svg.querySelectorAll('.hit-area').forEach((el) => {
+    el.addEventListener('mouseenter', () => { crosshair.style.display = ''; tooltipEl.style.opacity = '1'; });
+    el.addEventListener('mouseleave', () => { crosshair.style.display = 'none'; tooltipEl.style.opacity = '0'; });
+    el.addEventListener('mousemove', () => {
+      const idx = Number(el.dataset.idx);
+      const x = xAt(idx);
+      crosshair.querySelector('line').setAttribute('x1', x);
+      crosshair.querySelector('line').setAttribute('x2', x);
+      const diff = actualSeries[idx] - forecastSeries[idx];
+      tooltipEl.innerHTML = `<strong>${monthLabel(months[idx])}</strong><br/>予測合計: ${yen(forecastSeries[idx])}<br/>実績合計: ${yen(actualSeries[idx])}<br/>差異: ${yenSigned(diff)}`;
+      const wrapRect = wrap.getBoundingClientRect();
+      const left = Math.min(Math.max(x - 60, 0), wrapRect.width - 180);
+      tooltipEl.style.left = left + 'px';
+      tooltipEl.style.top = '4px';
+    });
+  });
+}
+
+async function loadTrend() {
+  const errorEl = document.getElementById('trend-error');
+  errorEl.textContent = '';
+  try {
+    const data = await fetchJson('/api/actuals/variance-trend');
+    if (data.months.length === 0) {
+      document.getElementById('trend-table').innerHTML = '<tr><td>記録済みの実績がまだありません</td></tr>';
+      renderVarianceChart([], []);
+      return;
+    }
+
+    const fixedSet = new Set(data.fixedMonths);
+    const categoriesWithActuals = [...new Set(data.variance.filter((v) => v.actualAmount !== null).map((v) => v.category))].sort();
+    const byKey = new Map(data.variance.map((v) => [`${v.yearMonth}|${v.category}`, v]));
+
+    const head = `<thead><tr><th>中分類</th>${data.months.map((m) => `
+      <th class="num">${monthLabel(m)}${fixedSet.has(m) ? '<span class="fix-badge fix-badge-fixed">確定</span>' : '<span class="fix-badge fix-badge-live">未確定</span>'}</th>
+    `).join('')}</tr></thead>`;
+
+    const body = categoriesWithActuals.map((category) => {
+      const cells = data.months.map((m) => {
+        const v = byKey.get(`${m}|${category}`);
+        if (!v || v.actualAmount === null) return `<td class="num">—</td>`;
+        return `<td class="num ${varianceClass(v.variance)}">
+          <div>実績 ${yen(v.actualAmount)}</div>
+          <div class="cell-sub">予測 ${yen(v.forecastAmount)}（${yenSigned(v.variance)}）</div>
+        </td>`;
+      }).join('');
+      return `<tr><td>${category}</td>${cells}</tr>`;
+    }).join('');
+
+    document.getElementById('trend-table').innerHTML = head + `<tbody>${body}</tbody>`;
+    renderVarianceChart(data.months, data.variance);
+  } catch (err) {
+    errorEl.textContent = err.message;
+  }
+}
+
+document.getElementById('month-picker').value = currentMonth();
+document.getElementById('month-picker').addEventListener('change', loadMonth);
+loadMonth();
+loadTrend();
+window.addEventListener('resize', () => { loadTrend(); });
+</script>
+</body>
+</html>

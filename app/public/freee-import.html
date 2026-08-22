@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>freee実績取込｜atLIB 資金繰り管理</title>
+<link rel="stylesheet" href="/css/style.css" />
+<script src="/js/auth-nav.js"></script>
+</head>
+<body>
+<nav class="app-nav">
+  <div class="brand">atLIB 資金繰り管理</div>
+  <div class="links">
+    <a href="/dashboard.html">ダッシュボード</a>
+    <a href="/contracts.html">契約マスタ</a>
+    <a href="/monthly.html">月次資金繰り表</a>
+    <a href="/daily.html">日次キャッシュ推移</a>
+    <a href="/actuals.html">実績・予実比較</a>
+    <a href="/strac.html">STRAC分析</a>
+    <a href="/freee-import.html" class="active">freee実績取込</a>
+    <a href="/contract-suggestions.html">契約マスタ提案</a>
+    <a href="/users.html">ユーザー管理</a>
+    <a href="/settings.html">設定</a>
+    <a href="/guide.html">使い方ガイド</a>
+    <a href="#" id="nav-logout">ログアウト</a>
+  </div>
+</nav>
+
+<div class="page page-narrow">
+  <h1>freee実績取込</h1>
+  <p class="info-message">freee会計の「損益レポート」をCSVエクスポートしたファイルを毎月取り込むと、「勘定科目」別の内訳が中分類にマッピングされ<a href="/actuals.html">実績・予実比較</a>へ自動反映されます。0円の月は「未発生」とみなし取り込みません。同じ月を再取込すると上書きされます。</p>
+
+  <div class="card">
+    <h2>CSVを取り込む</h2>
+    <p class="info-message">「損益レポート」「取引」一覧のどちらのCSVもそのままアップロードできます（先頭行から自動判定）。<strong>「取引」一覧CSVを推奨</strong>します。取引単位の詳細データな上、実際に入出金があった日（支払日）を基準に月を判定するため、資金繰り表として実態に近い実績になります（「損益レポート」は発生日ベースの会計上の月に集計されるため、実際にお金が動いた月とズレることがあります）。</p>
+    <p class="info-message">実績金額は<strong>税込み（実際に動いたキャッシュ額）</strong>で登録されます。ただし「損益レポート」形式には取引ごとの税額の内訳が無いため税抜きのまま取り込まれます。正確な税込み実績には必ず<strong>「取引」一覧</strong>形式のエクスポートを使用してください。</p>
+    <div class="form-row">
+      <label for="csv-file">freee 損益レポート／取引一覧 CSV</label>
+      <input type="file" id="csv-file" accept=".csv" />
+    </div>
+    <div class="error-message" id="import-error"></div>
+    <button class="btn" id="import-btn">取り込む</button>
+
+    <div id="import-result" style="margin-top:1.25rem"></div>
+  </div>
+
+  <div class="card">
+    <h2>勘定科目マッピング</h2>
+    <p class="info-message">freeeの勘定科目ごとに、どの中分類（契約マスタで使っているカテゴリ）に集計するかを設定します。「未設定」のままの科目は取込時にスキップされ、上の取込結果に警告として表示されます。</p>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>freee勘定科目</th><th>中分類</th><th>操作</th></tr></thead>
+        <tbody id="mapping-rows"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const yen = (n) => (n < 0 ? '-' : '') + new Intl.NumberFormat('ja-JP').format(Math.abs(n)) + '円';
+
+async function fetchJson(url, opts) {
+  const res = await fetch(url, opts);
+  if (!res.ok) {
+    let message = res.statusText;
+    try { const body = await res.json(); message = body.error || message; } catch (_e) {}
+    throw new Error(message);
+  }
+  if (res.status === 204) return null;
+  return res.json();
+}
+
+let categoryOptions = [];
+
+async function loadCategoryOptions() {
+  // 契約マスタの登録済みカテゴリ(データが無ければ空)ではなく、中分類の固定マスタ
+  // （category_pay_day_rules、契約が1件も無くても15カテゴリが最初から登録済み）から選択肢を作る。
+  const data = await fetchJson('/api/daily/rules');
+  categoryOptions = data.rules.map((r) => r.category).sort();
+}
+
+async function loadMappings() {
+  const data = await fetchJson('/api/actuals/freee/mappings');
+  const tbody = document.getElementById('mapping-rows');
+  tbody.innerHTML = data.mappings.map((m) => `
+    <tr data-freee="${m.freeeCategory}">
+      <td>${m.freeeCategory}</td>
+      <td>
+        <select class="mapping-select" style="width:180px">
+          <option value="">（未設定）</option>
+          ${categoryOptions.map((c) => `<option value="${c}" ${m.internalCategory === c ? 'selected' : ''}>${c}</option>`).join('')}
+        </select>
+      </td>
+      <td><button class="btn btn-small" data-save-mapping>保存</button></td>
+    </tr>
+  `).join('');
+
+  tbody.querySelectorAll('tr').forEach((tr) => {
+    tr.querySelector('[data-save-mapping]').addEventListener('click', async () => {
+      const freeeCategory = tr.dataset.freee;
+      const select = tr.querySelector('.mapping-select');
+      const internalCategory = select.value || null;
+      try {
+        await fetchJson('/api/actuals/freee/mappings', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ freeeCategory, internalCategory }),
+        });
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+  });
+}
+
+function renderResult(summary) {
+  const el = document.getElementById('import-result');
+  const importedRows = summary.importedByCategory
+    .map((r) => `<tr><td>${r.category}</td><td class="num">${r.months}ヶ月分</td><td class="num">${yen(r.total)}</td></tr>`)
+    .join('');
+  const unmappedRows = summary.unmappedCategories
+    .map((u) => `<tr><td>${u.freeeCategory}</td><td class="num">${yen(u.total)}</td></tr>`)
+    .join('');
+
+  el.innerHTML = `
+    <p class="success-message">取込完了: ${summary.importedCount}件（中分類×月）を実績として保存しました。</p>
+    <h3 style="font-size:0.95rem;color:var(--color-primary)">反映内容</h3>
+    <table><thead><tr><th>中分類</th><th class="num">月数</th><th class="num">合計</th></tr></thead><tbody>${importedRows || '<tr><td colspan="3">なし</td></tr>'}</tbody></table>
+    ${summary.unmappedCategories.length > 0 ? `
+      <h3 style="font-size:0.95rem;color:var(--color-danger)">⚠️ 未マッピングのためスキップ（下のマッピング表で設定してください）</h3>
+      <table><thead><tr><th>freee勘定科目</th><th class="num">合計</th></tr></thead><tbody>${unmappedRows}</tbody></table>
+    ` : ''}
+  `;
+}
+
+document.getElementById('import-btn').addEventListener('click', async () => {
+  const errorEl = document.getElementById('import-error');
+  errorEl.textContent = '';
+  const fileInput = document.getElementById('csv-file');
+  const file = fileInput.files[0];
+  if (!file) {
+    errorEl.textContent = 'CSVファイルを選択してください';
+    return;
+  }
+  try {
+    const buf = await file.arrayBuffer();
+    const res = await fetch('/api/actuals/freee/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: buf,
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.error || res.statusText);
+    }
+    const summary = await res.json();
+    renderResult(summary);
+    await loadMappings();
+  } catch (err) {
+    errorEl.textContent = err.message;
+  }
+});
+
+(async () => {
+  await loadCategoryOptions();
+  await loadMappings();
+})();
+</script>
+</body>
+</html>

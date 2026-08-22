@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ユーザー管理｜atLIB 資金繰り管理</title>
+<link rel="stylesheet" href="/css/style.css" />
+<script src="/js/auth-nav.js"></script>
+</head>
+<body>
+<nav class="app-nav">
+  <div class="brand">atLIB 資金繰り管理</div>
+  <div class="links">
+    <a href="/dashboard.html">ダッシュボード</a>
+    <a href="/contracts.html">契約マスタ</a>
+    <a href="/monthly.html">月次資金繰り表</a>
+    <a href="/daily.html">日次キャッシュ推移</a>
+    <a href="/actuals.html">実績・予実比較</a>
+    <a href="/strac.html">STRAC分析</a>
+    <a href="/freee-import.html">freee実績取込</a>
+    <a href="/contract-suggestions.html">契約マスタ提案</a>
+    <a href="/excel-import.html">Excel契約マスタ取込</a>
+    <a href="/users.html" class="active">ユーザー管理</a>
+    <a href="/settings.html">設定</a>
+    <a href="/guide.html">使い方ガイド</a>
+    <a href="#" id="nav-logout">ログアウト</a>
+  </div>
+</nav>
+
+<div class="page page-narrow">
+  <h1>ユーザー管理</h1>
+  <p class="info-message">このツールにログインできるアカウントの一覧です。招待すると仮パスワードがメールで送信されます（初回ログイン後、パスワード再設定をおすすめしてください）。</p>
+
+  <div class="card">
+    <h2>ユーザーを招待する</h2>
+    <form id="invite-form">
+      <div class="form-grid">
+        <div class="form-row">
+          <label for="i-email">メールアドレス</label>
+          <input type="email" id="i-email" required />
+        </div>
+        <div class="form-row">
+          <label for="i-name">お名前（任意）</label>
+          <input type="text" id="i-name" />
+        </div>
+      </div>
+      <div class="error-message" id="invite-error"></div>
+      <div class="success-message" id="invite-success"></div>
+      <button type="submit" class="btn">招待する</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>ユーザー一覧</h2>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>メールアドレス</th><th>お名前</th><th>登録日</th><th>操作</th></tr></thead>
+        <tbody id="user-rows"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+async function fetchJson(url, opts) {
+  const res = await fetch(url, opts);
+  if (!res.ok) {
+    let message = res.statusText;
+    try { const body = await res.json(); message = body.error || message; } catch (_e) {}
+    throw new Error(message);
+  }
+  if (res.status === 204) return null;
+  return res.json();
+}
+
+async function loadUsers() {
+  const data = await fetchJson('/api/admin/users');
+  const tbody = document.getElementById('user-rows');
+  tbody.innerHTML = data.users.map((u) => `
+    <tr>
+      <td>${u.email}</td>
+      <td>${u.name || '—'}</td>
+      <td>${u.createdAt.slice(0, 10)}</td>
+      <td class="actions"><button class="btn btn-danger btn-small" data-delete="${u.id}">削除</button></td>
+    </tr>
+  `).join('');
+
+  tbody.querySelectorAll('[data-delete]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('このユーザーを削除しますか？')) return;
+      try {
+        await fetchJson('/api/admin/users/' + btn.dataset.delete, { method: 'DELETE' });
+        await loadUsers();
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+  });
+}
+
+document.getElementById('invite-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errorEl = document.getElementById('invite-error');
+  const successEl = document.getElementById('invite-success');
+  errorEl.textContent = '';
+  successEl.textContent = '';
+
+  const payload = {
+    email: document.getElementById('i-email').value.trim(),
+    name: document.getElementById('i-name').value.trim() || null,
+  };
+
+  try {
+    const result = await fetchJson('/api/admin/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    successEl.textContent = result.emailSent
+      ? `招待しました（${payload.email}に仮パスワードを送信しました）。`
+      : `アカウントは作成しましたが、招待メールの送信に失敗しました。仮パスワードを別の方法でお伝えください（サーバーログを確認してください）。`;
+    document.getElementById('invite-form').reset();
+    await loadUsers();
+  } catch (err) {
+    errorEl.textContent = err.message;
+  }
+});
+
+loadUsers();
+</script>
+</body>
+</html>

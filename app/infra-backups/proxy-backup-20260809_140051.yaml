@@ -1,0 +1,10 @@
+﻿creationTimestamp: '2026-07-03T22:35:32.376-07:00'
+fingerprint: vs8Y4F5vSrQ=
+id: '603346773869929803'
+kind: compute#targetHttpsProxy
+name: msp-iap-https-proxy
+selfLink: https://www.googleapis.com/compute/v1/projects/msp-zabbix/global/targetHttpsProxies/msp-iap-https-proxy
+sslCertificates:
+- https://www.googleapis.com/compute/v1/projects/msp-zabbix/global/sslCertificates/msp-iap-cert-v2
+tlsEarlyData: DISABLED
+urlMap: https://www.googleapis.com/compute/v1/projects/msp-zabbix/global/urlMaps/msp-iap-urlmap

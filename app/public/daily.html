@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>日次キャッシュ推移｜atLIB 資金繰り管理</title>
+<link rel="stylesheet" href="/css/style.css" />
+<script src="/js/auth-nav.js"></script>
+</head>
+<body>
+<nav class="app-nav">
+  <div class="brand">atLIB 資金繰り管理</div>
+  <div class="links">
+    <a href="/dashboard.html">ダッシュボード</a>
+    <a href="/contracts.html">契約マスタ</a>
+    <a href="/monthly.html">月次資金繰り表</a>
+    <a href="/daily.html" class="active">日次キャッシュ推移</a>
+    <a href="/actuals.html">実績・予実比較</a>
+    <a href="/strac.html">STRAC分析</a>
+    <a href="/freee-import.html">freee実績取込</a>
+    <a href="/contract-suggestions.html">契約マスタ提案</a>
+    <a href="/excel-import.html">Excel契約マスタ取込</a>
+    <a href="/users.html">ユーザー管理</a>
+    <a href="/settings.html">設定</a>
+    <a href="/guide.html">使い方ガイド</a>
+    <a href="#" id="nav-logout">ログアウト</a>
+  </div>
+</nav>
+
+<div class="page">
+  <h1>日次キャッシュ推移</h1>
+  <p class="info-message">★ 契約マスタから中分類の引落/入金日ルールに基づき自動生成。特定の日付だけ実態と違う場合は下のフォームから上書き・追加・非表示にできます（引落/入金日ルールは<a href="/settings.html">設定</a>で編集可能）。</p>
+
+  <div class="card">
+    <div class="form-row" style="max-width:220px">
+      <label for="month-picker">対象月</label>
+      <input type="month" id="month-picker" />
+    </div>
+    <div class="error-message" id="load-error"></div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>日付</th><th>曜日</th><th>イベント</th><th class="num">入金額</th><th class="num">出金額</th><th class="num">残高</th><th>判定</th><th>種別</th><th>操作</th></tr>
+        </thead>
+        <tbody id="event-rows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 id="form-title">手動エントリを追加</h2>
+    <p class="info-message">既存の自動イベント行の「上書き」「非表示」ボタンからも編集できます。</p>
+    <form id="entry-form">
+      <input type="hidden" id="f-overrides-key" />
+      <div class="form-grid">
+        <div class="form-row">
+          <label for="f-action">種別</label>
+          <select id="f-action">
+            <option value="add">追加</option>
+            <option value="override">上書き</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="f-date">日付</label>
+          <input type="date" id="f-date" required />
+        </div>
+        <div class="form-row">
+          <label for="f-label">イベント名</label>
+          <input type="text" id="f-label" required />
+        </div>
+        <div class="form-row">
+          <label for="f-in">入金額</label>
+          <input type="number" id="f-in" min="0" value="0" />
+        </div>
+        <div class="form-row">
+          <label for="f-out">出金額</label>
+          <input type="number" id="f-out" min="0" value="0" />
+        </div>
+      </div>
+      <div class="form-row">
+        <label for="f-note">備考</label>
+        <input type="text" id="f-note" />
+      </div>
+      <div class="error-message" id="form-error"></div>
+      <div class="actions">
+        <button type="submit" class="btn" id="submit-btn">追加</button>
+        <button type="button" class="btn btn-secondary" id="cancel-btn" style="display:none">キャンセル</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+const yen = (n) => (n < 0 ? '-' : '') + new Intl.NumberFormat('ja-JP').format(Math.abs(n));
+const DANGER_LABELS = { shortage: '⛔ショート', critical: '⛔緊急', danger: '🔴危険', caution: '🟡注意', safe: '🟢安全' };
+const DANGER_BADGE_CLASS = { shortage: 'badge-shortage', critical: 'badge-critical', danger: 'badge-danger', caution: 'badge-caution', safe: 'badge-safe' };
+const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
+
+async function fetchJson(url, opts) {
+  const res = await fetch(url, opts);
+  if (!res.ok) {
+    let message = res.statusText;
+    try { const body = await res.json(); message = body.error || message; } catch (_e) {}
+    throw new Error(message);
+  }
+  if (res.status === 204) return null;
+  return res.json();
+}
+
+function currentMonth() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function weekdayOf(dateStr) {
+  const d = new Date(dateStr + 'T00:00:00Z');
+  return WEEKDAYS[d.getUTCDay()];
+}
+
+function resetForm() {
+  document.getElementById('entry-form').reset();
+  document.getElementById('f-overrides-key').value = '';
+  document.getElementById('f-action').value = 'add';
+  document.getElementById('form-title').textContent = '手動エントリを追加';
+  document.getElementById('submit-btn').textContent = '追加';
+  document.getElementById('cancel-btn').style.display = 'none';
+  document.getElementById('form-error').textContent = '';
+}
+
+function startOverride(ev) {
+  document.getElementById('f-overrides-key').value = ev.overridesKey || '';
+  document.getElementById('f-action').value = 'override';
+  document.getElementById('f-date').value = ev.date;
+  document.getElementById('f-label').value = ev.label;
+  document.getElementById('f-in').value = ev.inAmount;
+  document.getElementById('f-out').value = ev.outAmount;
+  document.getElementById('form-title').textContent = `イベントを上書き（${ev.label} / ${ev.date}）`;
+  document.getElementById('submit-btn').textContent = '上書きを保存';
+  document.getElementById('cancel-btn').style.display = 'inline-block';
+  window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+}
+
+async function suppress(ev) {
+  if (!confirm(`「${ev.label}」（${ev.date}）を非表示にしますか？`)) return;
+  await fetchJson('/api/daily/entries', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      eventDate: ev.date,
+      action: 'suppress',
+      overridesKey: ev.overridesKey,
+      contractId: null,
+      category: ev.category,
+      label: ev.label,
+      inAmount: 0,
+      outAmount: 0,
+      note: null,
+    }),
+  });
+  await loadMonth();
+}
+
+async function deleteManualEntry(id) {
+  if (!confirm('この手動エントリを削除しますか？')) return;
+  await fetchJson('/api/daily/entries/' + id, { method: 'DELETE' });
+  await loadMonth();
+}
+
+async function loadMonth() {
+  const month = document.getElementById('month-picker').value;
+  const errorEl = document.getElementById('load-error');
+  errorEl.textContent = '';
+  try {
+    const data = await fetchJson('/api/daily/' + month);
+    const tbody = document.getElementById('event-rows');
+    tbody.innerHTML = data.events.map((ev) => `
+      <tr>
+        <td>${ev.date}</td>
+        <td>${weekdayOf(ev.date)}</td>
+        <td>${ev.label}${ev.note ? ' <span class="info-message">(' + ev.note + ')</span>' : ''}</td>
+        <td class="num">${ev.inAmount ? yen(ev.inAmount) : '—'}</td>
+        <td class="num">${ev.outAmount ? yen(ev.outAmount) : '—'}</td>
+        <td class="num">${yen(ev.balance)}</td>
+        <td><span class="badge ${DANGER_BADGE_CLASS[ev.dangerLevel]}">${DANGER_LABELS[ev.dangerLevel]}</span></td>
+        <td>${ev.source === 'manual' ? '手動' : '自動'}</td>
+        <td class="actions">
+          ${ev.source === 'auto'
+            ? `<button class="btn btn-secondary btn-small" data-override='${JSON.stringify(ev).replace(/'/g, '&apos;')}'>上書き</button>
+               <button class="btn btn-danger btn-small" data-suppress='${JSON.stringify(ev).replace(/'/g, '&apos;')}'>非表示</button>`
+            : ev.manualEntryId
+              ? `<button class="btn btn-danger btn-small" data-delete="${ev.manualEntryId}">削除</button>`
+              : ''}
+        </td>
+      </tr>
+    `).join('');
+
+    tbody.querySelectorAll('[data-override]').forEach((btn) => {
+      btn.addEventListener('click', () => startOverride(JSON.parse(btn.dataset.override.replace(/&apos;/g, "'"))));
+    });
+    tbody.querySelectorAll('[data-suppress]').forEach((btn) => {
+      btn.addEventListener('click', () => suppress(JSON.parse(btn.dataset.suppress.replace(/&apos;/g, "'"))));
+    });
+    tbody.querySelectorAll('[data-delete]').forEach((btn) => {
+      btn.addEventListener('click', () => deleteManualEntry(Number(btn.dataset.delete)));
+    });
+  } catch (err) {
+    errorEl.textContent = err.message;
+  }
+}
+
+document.getElementById('month-picker').value = currentMonth();
+document.getElementById('month-picker').addEventListener('change', loadMonth);
+document.getElementById('cancel-btn').addEventListener('click', resetForm);
+
+document.getElementById('entry-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errorEl = document.getElementById('form-error');
+  errorEl.textContent = '';
+  const payload = {
+    eventDate: document.getElementById('f-date').value,
+    action: document.getElementById('f-action').value,
+    overridesKey: document.getElementById('f-overrides-key').value || null,
+    contractId: null,
+    category: null,
+    label: document.getElementById('f-label').value.trim(),
+    inAmount: Number(document.getElementById('f-in').value || 0),
+    outAmount: Number(document.getElementById('f-out').value || 0),
+    note: document.getElementById('f-note').value.trim() || null,
+  };
+  try {
+    await fetchJson('/api/daily/entries', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    resetForm();
+    await loadMonth();
+  } catch (err) {
+    errorEl.textContent = err.message;
+  }
+});
+
+loadMonth();
+</script>
+</body>
+</html>

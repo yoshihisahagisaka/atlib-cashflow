@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>STRAC分析｜atLIB 資金繰り管理</title>
+<link rel="stylesheet" href="/css/style.css" />
+<script src="/js/auth-nav.js"></script>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --surface-1: #fcfcfb;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted: #898781;
+    --gridline: #e1e0d9;
+    --seg-revenue: #7fa8d9;
+    --seg-variable: #9ca3af;
+    --seg-margin: #cdeee3;
+    --seg-fixed: #f2b06a;
+    --seg-profit: #2dbe9d;
+    --seg-loss: #dc2626;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-1: #1a1a19;
+      --text-primary: #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted: #898781;
+      --gridline: #2c2c2a;
+      --seg-revenue: #3d5c80;
+      --seg-variable: #6b7280;
+      --seg-margin: #1f3d34;
+      --seg-fixed: #b8752f;
+      --seg-profit: #29a687;
+      --seg-loss: #e05252;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-1: #1a1a19;
+    --text-primary: #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted: #898781;
+    --gridline: #2c2c2a;
+    --seg-revenue: #3d5c80;
+    --seg-variable: #6b7280;
+    --seg-margin: #1f3d34;
+    --seg-fixed: #b8752f;
+    --seg-profit: #29a687;
+    --seg-loss: #e05252;
+  }
+  .chart-card { background: var(--surface-1); }
+  .chart-wrap { position: relative; }
+  .strac-legend { display: flex; flex-wrap: wrap; gap: 1.25rem; font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 0.75rem; }
+  .strac-legend .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 0.4rem; vertical-align: middle; }
+  .period-mode-row { display: flex; gap: 1.5rem; margin-bottom: 1rem; }
+  .period-mode-row label { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--color-text); font-size: 0.9rem; margin-bottom: 0; }
+  .period-inputs { display: none; gap: 1rem; align-items: flex-end; max-width: 480px; }
+  .period-inputs.active { display: flex; }
+  .period-inputs .form-row { flex: 1; margin-bottom: 0; }
+  .cost-type-table select { width: auto; min-width: 120px; }
+</style>
+</head>
+<body>
+<nav class="app-nav">
+  <div class="brand">atLIB 資金繰り管理</div>
+  <div class="links">
+    <a href="/dashboard.html">ダッシュボード</a>
+    <a href="/contracts.html">契約マスタ</a>
+    <a href="/monthly.html">月次資金繰り表</a>
+    <a href="/daily.html">日次キャッシュ推移</a>
+    <a href="/actuals.html">実績・予実比較</a>
+    <a href="/strac.html" class="active">STRAC分析</a>
+    <a href="/freee-import.html">freee実績取込</a>
+    <a href="/contract-suggestions.html">契約マスタ提案</a>
+    <a href="/excel-import.html">Excel契約マスタ取込</a>
+    <a href="/users.html">ユーザー管理</a>
+    <a href="/settings.html">設定</a>
+    <a href="/guide.html">使い方ガイド</a>
+    <a href="#" id="nav-logout">ログアウト</a>
+  </div>
+</nav>
+
+<div class="page">
+  <h1>STRAC分析</h1>
+  <p class="info-message">契約マスタの予測に実績（記録済み月）を反映したローリング値を使って、売上高・変動費・限界利益・固定費・経常利益の構造をSTRAC図で表示します。売上高は「売上-ランニング/新規/スポット」のみで、助成金は参考値として除外しています。</p>
+
+  <div class="card">
+    <h2>対象期間</h2>
+    <div class="period-mode-row">
+      <label><input type="radio" name="period-mode" value="single" checked /> 単月</label>
+      <label><input type="radio" name="period-mode" value="year" /> 年間</label>
+      <label><input type="radio" name="period-mode" value="range" /> 期間指定</label>
+    </div>
+    <div class="period-inputs active" id="mode-single">
+      <div class="form-row">
+        <label for="single-month">対象月</label>
+        <input type="month" id="single-month" />
+      </div>
+    </div>
+    <div class="period-inputs" id="mode-year">
+      <div class="form-row">
+        <label for="year-input">対象年</label>
+        <input type="number" id="year-input" min="2000" max="2100" />
+      </div>
+    </div>
+    <div class="period-inputs" id="mode-range">
+      <div class="form-row">
+        <label for="range-start">開始月</label>
+        <input type="month" id="range-start" />
+      </div>
+      <div class="form-row">
+        <label for="range-end">終了月</label>
+        <input type="month" id="range-end" />
+      </div>
+    </div>
+    <div class="error-message" id="load-error"></div>
+  </div>
+
+  <div class="card chart-card">
+    <h2>STRAC図</h2>
+    <div class="strac-legend">
+      <span><span class="swatch" style="background:var(--seg-revenue)"></span>売上高</span>
+      <span><span class="swatch" style="background:var(--seg-variable)"></span>変動費</span>
+      <span><span class="swatch" style="background:var(--seg-margin)"></span>限界利益</span>
+      <span><span class="swatch" style="background:var(--seg-fixed)"></span>固定費</span>
+      <span><span class="swatch" style="background:var(--seg-profit)"></span>利益</span>
+    </div>
+    <div class="chart-wrap viz-root" id="chart-wrap"></div>
+  </div>
+
+  <div class="dash-grid" id="kpi-grid"></div>
+
+  <div class="card">
+    <h2>変動費/固定費 分類設定</h2>
+    <p class="info-message">科目ごとに変動費・固定費の分類を切り替えられます（デフォルト: 外注のみ変動費）。変更すると保存後にSTRAC図が再計算されます。</p>
+    <div class="table-scroll">
+      <table class="cost-type-table">
+        <thead><tr><th>科目</th><th>分類</th><th>操作</th></tr></thead>
+        <tbody id="cost-type-rows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>月次内訳</h2>
+    <div class="table-scroll">
+      <table id="monthly-table"></table>
+    </div>
+  </div>
+</div>
+
+<script>
+const yen = (n) => {
+  if (n === null || n === undefined) return '—';
+  return (n < 0 ? '-' : '') + new Intl.NumberFormat('ja-JP').format(Math.abs(Math.round(n))) + '円';
+};
+const pct = (n) => (n === null || n === undefined) ? '—' : (n * 100).toFixed(1) + '%';
+
+async function fetchJson(url, opts) {
+  const res = await fetch(url, opts);
+  if (!res.ok) {
+    let message = res.statusText;
+    try { const body = await res.json(); message = body.error || message; } catch (_e) {}
+    throw new Error(message);
+  }
+  if (res.status === 204) return null;
+  return res.json();
+}
+
+function currentMonth() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function monthLabel(ym) {
+  const [y, m] = ym.split('-');
+  return `${y}/${Number(m)}`;
+}
+
+function currentRange() {
+  const mode = document.querySelector('input[name="period-mode"]:checked').value;
+  if (mode === 'single') {
+    const m = document.getElementById('single-month').value;
+    return { startMonth: m, endMonth: m };
+  }
+  if (mode === 'year') {
+    const y = document.getElementById('year-input').value;
+    return { startMonth: `${y}-01`, endMonth: `${y}-12` };
+  }
+  return {
+    startMonth: document.getElementById('range-start').value,
+    endMonth: document.getElementById('range-end').value,
+  };
+}
+
+function renderStracChart(summary) {
+  const wrap = document.getElementById('chart-wrap');
+  const width = Math.max(640, wrap.clientWidth || 640);
+  const barHeight = 56;
+  const gap = 18;
+  const height = barHeight * 3 + gap * 2 + 60;
+  const margin = { top: 10, left: 12, right: 12 };
+  const innerW = width - margin.left - margin.right;
+
+  const revenue = summary.revenue;
+  const variableCost = summary.variableCost;
+  const fixedCost = summary.fixedCost;
+  const marginalProfit = Math.max(summary.marginalProfit, 0);
+  const operatingProfit = summary.operatingProfit;
+
+  const scaleBase = Math.max(revenue, variableCost + fixedCost, 1);
+  const w = (v) => (Math.max(v, 0) / scaleBase) * innerW;
+
+  const rW = w(revenue);
+  const vW = w(variableCost);
+  const mW = w(marginalProfit);
+  const fW = Math.min(w(fixedCost), mW);
+  const pW = operatingProfit > 0 ? Math.max(mW - fW, 0) : 0;
+
+  const y0 = margin.top;
+  const y1 = margin.top + barHeight + gap;
+  const y2 = margin.top + (barHeight + gap) * 2;
+
+  const seg = (x, y, segW, color, label, amount) => {
+    if (segW <= 0) return '';
+    const labelX = x + segW / 2;
+    return `
+      <rect x="${x}" y="${y}" width="${segW}" height="${barHeight}" fill="${color}" rx="4" />
+      <text x="${labelX}" y="${y + barHeight / 2 - 6}" text-anchor="middle" font-size="11" fill="var(--text-secondary)">${label}</text>
+      <text x="${labelX}" y="${y + barHeight / 2 + 12}" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text-primary)">${yen(amount)}</text>
+    `;
+  };
+
+  let lossNote = '';
+  if (operatingProfit < 0) {
+    lossNote = `<text x="${margin.left}" y="${y2 + barHeight + 22}" font-size="12" font-weight="700" fill="var(--seg-loss)">経常損失: ${yen(operatingProfit)}（固定費が限界利益を上回っています）</text>`;
+  }
+
+  wrap.innerHTML = `
+    <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" style="max-width:100%">
+      ${seg(margin.left, y0, rW, 'var(--seg-revenue)', '売上高', revenue)}
+      ${seg(margin.left, y1, vW, 'var(--seg-variable)', '変動費', variableCost)}
+      ${seg(margin.left + vW, y1, mW, 'var(--seg-margin)', '限界利益', summary.marginalProfit)}
+      ${seg(margin.left + vW, y2, fW, 'var(--seg-fixed)', '固定費', fixedCost)}
+      ${seg(margin.left + vW + fW, y2, pW, operatingProfit >= 0 ? 'var(--seg-profit)' : 'var(--seg-loss)', '利益', operatingProfit)}
+      ${lossNote}
+    </svg>
+  `;
+}
+
+function renderKpis(summary) {
+  const grid = document.getElementById('kpi-grid');
+  const cards = [
+    ['売上高', yen(summary.revenue), '売上-ランニング/新規/スポット合計', ''],
+    ['限界利益（率）', `${yen(summary.marginalProfit)}（${pct(summary.marginalProfitRatio)}）`, '売上高 − 変動費', ''],
+    ['固定費', yen(summary.fixedCost), '', ''],
+    ['経常利益', yen(summary.operatingProfit), '限界利益 − 固定費', summary.operatingProfit < 0 ? 'stat-danger' : 'stat-ok'],
+    ['損益分岐点売上高', summary.breakEvenRevenue === null ? '算出不可' : yen(summary.breakEvenRevenue), '固定費 ÷ 限界利益率', 'stat-highlight'],
+    ['助成金（参考・売上高に含めず）', yen(summary.excludedGrant), '', ''],
+  ];
+  grid.innerHTML = cards.map(([title, value, sub, cls]) =>
+    `<div class="dash-card"><h2>${title}</h2><p class="dash-stat ${cls}">${value}</p><p class="dash-sub">${sub}</p></div>`
+  ).join('');
+}
+
+function renderMonthlyTable(months, breakdown) {
+  const table = document.getElementById('monthly-table');
+  const head = `<thead><tr><th>指標</th>${months.map((m) => `<th class="num">${monthLabel(m)}</th>`).join('')}</tr></thead>`;
+  const rows = [
+    ['売上高', 'revenue'],
+    ['変動費', 'variableCost'],
+    ['限界利益', 'marginalProfit'],
+    ['固定費', 'fixedCost'],
+    ['経常利益', 'operatingProfit'],
+  ];
+  const body = rows.map(([label, key]) => {
+    const cells = breakdown.map((b) => `<td class="num">${yen(b[key])}</td>`).join('');
+    return `<tr><td>${label}</td>${cells}</tr>`;
+  }).join('');
+  table.innerHTML = head + `<tbody>${body}</tbody>`;
+}
+
+let costTypeCache = [];
+
+async function loadCostTypes() {
+  const data = await fetchJson('/api/strac/cost-types');
+  costTypeCache = data.costTypes;
+  const tbody = document.getElementById('cost-type-rows');
+  tbody.innerHTML = costTypeCache.map((c) => `
+    <tr data-category="${c.category}">
+      <td>${c.label}</td>
+      <td>
+        <select data-category="${c.category}">
+          <option value="variable" ${c.costType === 'variable' ? 'selected' : ''}>変動費</option>
+          <option value="fixed" ${c.costType === 'fixed' ? 'selected' : ''}>固定費</option>
+        </select>
+      </td>
+      <td><button class="btn btn-small" data-save="${c.category}">保存</button></td>
+    </tr>
+  `).join('');
+
+  tbody.querySelectorAll('[data-save]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const category = btn.dataset.save;
+      const select = tbody.querySelector(`select[data-category="${CSS.escape(category)}"]`);
+      const errorEl = document.getElementById('load-error');
+      errorEl.textContent = '';
+      try {
+        await fetchJson('/api/strac/cost-types', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ category, costType: select.value }),
+        });
+        await load();
+      } catch (err) {
+        errorEl.textContent = err.message;
+      }
+    });
+  });
+}
+
+async function load() {
+  const errorEl = document.getElementById('load-error');
+  errorEl.textContent = '';
+  const { startMonth, endMonth } = currentRange();
+  if (!startMonth || !endMonth) return;
+  try {
+    const data = await fetchJson(`/api/strac/summary?startMonth=${startMonth}&endMonth=${endMonth}`);
+    renderStracChart(data.summary);
+    renderKpis(data.summary);
+    renderMonthlyTable(data.months, data.summary.monthlyBreakdown);
+  } catch (err) {
+    errorEl.textContent = err.message;
+  }
+}
+
+document.querySelectorAll('input[name="period-mode"]').forEach((radio) => {
+  radio.addEventListener('change', () => {
+    document.querySelectorAll('.period-inputs').forEach((el) => el.classList.remove('active'));
+    document.getElementById(`mode-${radio.value}`).classList.add('active');
+    load();
+  });
+});
+
+document.getElementById('single-month').value = currentMonth();
+document.getElementById('year-input').value = new Date().getFullYear();
+document.getElementById('range-start').value = currentMonth();
+document.getElementById('range-end').value = currentMonth();
+
+['single-month', 'year-input', 'range-start', 'range-end'].forEach((id) => {
+  document.getElementById(id).addEventListener('change', load);
+});
+
+window.addEventListener('resize', () => { load(); });
+
+loadCostTypes();
+load();
+</script>
+</body>
+</html>

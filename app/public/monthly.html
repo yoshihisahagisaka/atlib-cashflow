@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>月次資金繰り表｜atLIB 資金繰り管理</title>
+<link rel="stylesheet" href="/css/style.css" />
+<script src="/js/auth-nav.js"></script>
+<style>
+  td.section-head { background: #f3f4f6; font-weight: 700; color: var(--color-primary); }
+  td.balance-row { font-weight: 700; }
+  td.negative { color: var(--color-danger); }
+  td.num .actual-tag {
+    display: inline-block; margin-left: 0.35rem; font-size: 0.65rem; font-weight: 700;
+    color: var(--color-accent-dark); background: #d9f5ee; border-radius: 3px; padding: 0.05rem 0.3rem;
+    vertical-align: middle;
+  }
+</style>
+</head>
+<body>
+<nav class="app-nav">
+  <div class="brand">atLIB 資金繰り管理</div>
+  <div class="links">
+    <a href="/dashboard.html">ダッシュボード</a>
+    <a href="/contracts.html">契約マスタ</a>
+    <a href="/monthly.html" class="active">月次資金繰り表</a>
+    <a href="/daily.html">日次キャッシュ推移</a>
+    <a href="/actuals.html">実績・予実比較</a>
+    <a href="/strac.html">STRAC分析</a>
+    <a href="/freee-import.html">freee実績取込</a>
+    <a href="/contract-suggestions.html">契約マスタ提案</a>
+    <a href="/excel-import.html">Excel契約マスタ取込</a>
+    <a href="/users.html">ユーザー管理</a>
+    <a href="/settings.html">設定</a>
+    <a href="/guide.html">使い方ガイド</a>
+    <a href="#" id="nav-logout">ログアウト</a>
+  </div>
+</nav>
+
+<div class="page">
+  <h1>月次資金繰り表</h1>
+  <p class="info-message" id="period-label"></p>
+  <p class="info-message"><span class="actual-tag" style="display:inline-block;margin-left:0;background:#d9f5ee;color:var(--color-accent-dark);border-radius:3px;padding:0.05rem 0.3rem;font-size:0.7rem;font-weight:700">実績</span> の付いたセルは契約マスタの予測値ではなく、記録済みの実績値を表示しています。</p>
+  <div class="quick-links" style="margin-bottom:1.5rem">
+    <a class="btn btn-secondary" href="/api/export/excel">Excelエクスポート</a>
+    <a class="btn btn-secondary" href="/api/export/pdf?view=monthly">PDFエクスポート</a>
+  </div>
+  <div class="error-message" id="load-error"></div>
+
+  <div class="card">
+    <div class="table-scroll">
+      <table id="monthly-table"></table>
+    </div>
+  </div>
+</div>
+
+<script>
+const yen = (n) => {
+  if (n === null || n === undefined) return '—';
+  const sign = n < 0 ? '-' : '';
+  return sign + new Intl.NumberFormat('ja-JP').format(Math.abs(n));
+};
+const numClass = (n) => 'num' + (n < 0 ? ' negative' : '');
+
+const DANGER_LABELS = {
+  shortage: '⛔ショート',
+  critical: '⛔緊急',
+  danger: '🔴危険',
+  caution: '🟡注意',
+  safe: '🟢安全',
+};
+const DANGER_BADGE_CLASS = {
+  shortage: 'badge-shortage',
+  critical: 'badge-critical',
+  danger: 'badge-danger',
+  caution: 'badge-caution',
+  safe: 'badge-safe',
+};
+
+function monthLabel(ym) {
+  const [y, m] = ym.split('-');
+  return `${y}年${Number(m)}月`;
+}
+
+async function fetchJson(url) {
+  const res = await fetch(url);
+  if (!res.ok) {
+    let message = res.statusText;
+    try { const body = await res.json(); message = body.error || message; } catch (_e) {}
+    throw new Error(message);
+  }
+  return res.json();
+}
+
+const INCOME_CATEGORY_GROUPS = { running: ['売上-ランニング', '売上-新規'], spot: ['売上-スポット'], grant: ['助成金'] };
+const FINANCE_CATEGORY_GROUPS = { borrowingIncome: ['借入金'], principalRepayment: ['借入返済-元金'], interest: ['借入返済-利息'] };
+
+function anyActual(actualCategories, categories) {
+  return categories.some((c) => actualCategories.includes(c));
+}
+
+function row(label, cells, opts = {}) {
+  const cls = opts.cls || '';
+  const actualFlags = opts.actualFlags || [];
+  const cellsHtml = cells.map((v, i) => `<td class="${numClass(v)}">${yen(v)}${actualFlags[i] ? '<span class="actual-tag">実績</span>' : ''}</td>`).join('');
+  return `<tr class="${cls}"><td>${label}</td>${cellsHtml}</tr>`;
+}
+
+function sectionHeadRow(label, colCount) {
+  return `<tr><td class="section-head" colspan="${colCount + 1}">${label}</td></tr>`;
+}
+
+async function load() {
+  try {
+    const data = await fetchJson('/api/forecast/monthly');
+    const { months, summaries } = data;
+    document.getElementById('period-label').textContent =
+      `対象期間: ${monthLabel(months[0])} 〜 ${monthLabel(months[months.length - 1])}｜★契約マスタから自動計算`;
+
+    const colCount = months.length;
+    const head = `<thead><tr><th>科目</th>${months.map((m) => `<th class="num">${monthLabel(m)}</th>`).join('')}</tr></thead>`;
+
+    const body = [];
+    body.push(row('前月繰越残高', summaries.map((s) => s.openingBalance)));
+
+    body.push(sectionHeadRow('【営業収入】', colCount));
+    body.push(row('ランニング売上入金', summaries.map((s) => s.income.running), {
+      actualFlags: summaries.map((s) => anyActual(s.actualCategories, INCOME_CATEGORY_GROUPS.running)),
+    }));
+    body.push(row('スポット売上入金', summaries.map((s) => s.income.spot), {
+      actualFlags: summaries.map((s) => anyActual(s.actualCategories, INCOME_CATEGORY_GROUPS.spot)),
+    }));
+    body.push(row('助成金・その他入金', summaries.map((s) => s.income.grant), {
+      actualFlags: summaries.map((s) => anyActual(s.actualCategories, INCOME_CATEGORY_GROUPS.grant)),
+    }));
+    body.push(row('営業収入合計', summaries.map((s) => s.income.total), { cls: 'row-total' }));
+
+    body.push(sectionHeadRow('【営業支出】', colCount));
+    const expenseLabels = summaries[0] ? summaries[0].expense.rows.map((r) => r.label) : [];
+    expenseLabels.forEach((label, idx) => {
+      body.push(row(label, summaries.map((s) => s.expense.rows[idx].amount), {
+        actualFlags: summaries.map((s) => anyActual(s.actualCategories, s.expense.rows[idx].categories)),
+      }));
+    });
+    body.push(row('営業支出合計', summaries.map((s) => s.expense.total), { cls: 'row-total' }));
+
+    body.push(row('営業収支', summaries.map((s) => s.operatingBalance), { cls: 'balance-row' }));
+
+    body.push(sectionHeadRow('【財務収支】', colCount));
+    body.push(row('借入金入金', summaries.map((s) => s.finance.borrowingIncome), {
+      actualFlags: summaries.map((s) => anyActual(s.actualCategories, FINANCE_CATEGORY_GROUPS.borrowingIncome)),
+    }));
+    body.push(row('借入金返済（元金）', summaries.map((s) => s.finance.principalRepayment), {
+      actualFlags: summaries.map((s) => anyActual(s.actualCategories, FINANCE_CATEGORY_GROUPS.principalRepayment)),
+    }));
+    body.push(row('支払利息', summaries.map((s) => s.finance.interest), {
+      actualFlags: summaries.map((s) => anyActual(s.actualCategories, FINANCE_CATEGORY_GROUPS.interest)),
+    }));
+    body.push(row('財務収支', summaries.map((s) => s.finance.total), { cls: 'row-total' }));
+
+    body.push(row('月末残高（予測）', summaries.map((s) => s.closingBalance), { cls: 'balance-row' }));
+
+    body.push(sectionHeadRow('【月中キャッシュ推移】', colCount));
+    body.push(row('月初残高（1日）', summaries.map((s) => s.waterfall.afterOpeningBalance)));
+    body.push(row('社会保険料引落後', summaries.map((s) => s.waterfall.afterSocialInsurance)));
+    body.push(row('給与支払後 ★月中最低残高', summaries.map((s) => s.waterfall.afterPayroll)));
+    body.push(row('売掛金入金後', summaries.map((s) => s.waterfall.afterReceivables)));
+
+    const dangerCells = summaries
+      .map((s) => `<td class="num"><span class="badge ${DANGER_BADGE_CLASS[s.dangerLevel]}">${DANGER_LABELS[s.dangerLevel]}</span></td>`)
+      .join('');
+    body.push(`<tr><td>月中最低残高判定</td>${dangerCells}</tr>`);
+
+    document.getElementById('monthly-table').innerHTML = head + `<tbody>${body.join('')}</tbody>`;
+  } catch (err) {
+    document.getElementById('load-error').textContent = err.message;
+  }
+}
+
+load();
+</script>
+</body>
+</html>

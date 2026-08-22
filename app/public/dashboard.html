@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ダッシュボード｜atLIB 資金繰り管理</title>
+<link rel="stylesheet" href="/css/style.css" />
+<script src="/js/auth-nav.js"></script>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --surface-1: #fcfcfb;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted: #898781;
+    --gridline: #e1e0d9;
+    --baseline: #c3c2b7;
+    --series-1: #2a78d6; /* 月末残高 */
+    --series-2: #eb6834; /* 月中最低残高 */
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-1: #1a1a19;
+      --text-primary: #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted: #898781;
+      --gridline: #2c2c2a;
+      --baseline: #383835;
+      --series-1: #3987e5;
+      --series-2: #d95926;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-1: #1a1a19;
+    --text-primary: #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted: #898781;
+    --gridline: #2c2c2a;
+    --baseline: #383835;
+    --series-1: #3987e5;
+    --series-2: #d95926;
+  }
+  .chart-card { background: var(--surface-1); }
+  .chart-legend { display: flex; gap: 1.5rem; font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 0.5rem; }
+  .chart-legend .swatch { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 0.4rem; vertical-align: middle; }
+  .chart-wrap { position: relative; }
+  .chart-tooltip {
+    position: absolute; pointer-events: none; background: var(--color-primary); color: #fff;
+    border-radius: 6px; padding: 0.5rem 0.7rem; font-size: 0.78rem; line-height: 1.4;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.25); opacity: 0; transition: opacity 0.1s; white-space: nowrap; z-index: 5;
+  }
+  .actions-table td.detail { white-space: normal; max-width: 420px; }
+  .priority-高 { color: var(--color-danger); font-weight: 700; }
+  .priority-中 { color: var(--color-caution); font-weight: 700; }
+  .priority-低 { color: var(--color-accent-dark); font-weight: 700; }
+</style>
+</head>
+<body>
+<nav class="app-nav">
+  <div class="brand">atLIB 資金繰り管理</div>
+  <div class="links">
+    <a href="/dashboard.html" class="active">ダッシュボード</a>
+    <a href="/contracts.html">契約マスタ</a>
+    <a href="/monthly.html">月次資金繰り表</a>
+    <a href="/daily.html">日次キャッシュ推移</a>
+    <a href="/actuals.html">実績・予実比較</a>
+    <a href="/strac.html">STRAC分析</a>
+    <a href="/freee-import.html">freee実績取込</a>
+    <a href="/contract-suggestions.html">契約マスタ提案</a>
+    <a href="/excel-import.html">Excel契約マスタ取込</a>
+    <a href="/users.html">ユーザー管理</a>
+    <a href="/settings.html">設定</a>
+    <a href="/guide.html">使い方ガイド</a>
+    <a href="#" id="nav-logout">ログアウト</a>
+  </div>
+</nav>
+
+<div class="page">
+  <h1>資金繰り管理ダッシュボード</h1>
+  <p class="info-message" id="period-label"></p>
+  <div class="error-message" id="load-error"></div>
+  <div class="quick-links" style="margin-bottom:1.5rem">
+    <a class="btn btn-secondary" href="/api/export/excel">Excelエクスポート</a>
+    <a class="btn btn-secondary" href="/api/export/pdf?view=dashboard">PDFエクスポート</a>
+    <a class="btn btn-secondary" href="/guide.html">📖 毎月の使い方ガイド</a>
+  </div>
+
+  <div class="dash-grid" id="kpi-grid"></div>
+
+  <div class="card">
+    <h2>資金ショート予測</h2>
+    <div class="dash-grid" id="shortage-grid"></div>
+  </div>
+
+  <div class="card chart-card">
+    <h2>月末残高・月中最低残高の推移</h2>
+    <div class="chart-legend">
+      <span><span class="swatch" style="background:var(--series-1)"></span>月末残高</span>
+      <span><span class="swatch" style="background:var(--series-2)"></span>月中最低残高</span>
+    </div>
+    <div class="chart-wrap viz-root" id="chart-wrap"></div>
+  </div>
+
+  <div class="card">
+    <h2>推奨アクション（自動判定）</h2>
+    <div class="table-scroll">
+      <table class="actions-table">
+        <thead><tr><th>優先度</th><th>アクション</th><th>判定基準</th><th>現状</th><th>具体的な対応</th></tr></thead>
+        <tbody id="actions-rows"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const yen = (n) => (n < 0 ? '-' : '') + new Intl.NumberFormat('ja-JP').format(Math.abs(n)) + '円';
+
+async function fetchJson(url) {
+  const res = await fetch(url);
+  if (!res.ok) {
+    let message = res.statusText;
+    try { const body = await res.json(); message = body.error || message; } catch (_e) {}
+    throw new Error(message);
+  }
+  return res.json();
+}
+
+function monthLabel(ym) {
+  const [y, m] = ym.split('-');
+  return `${y}年${Number(m)}月`;
+}
+
+function kpiCard(title, value, sub, statClass) {
+  return `<div class="dash-card"><h2>${title}</h2><p class="dash-stat ${statClass || ''}">${value}</p><p class="dash-sub">${sub}</p></div>`;
+}
+
+function renderKpis(kpis) {
+  const grid = document.getElementById('kpi-grid');
+  grid.innerHTML =
+    kpiCard('現在残高', yen(kpis.currentBalance), '予測開始時点') +
+    kpiCard('ウィンドウ最終月の残高', yen(kpis.balanceAfterWindow), '', kpis.balanceAfterWindow < 0 ? 'stat-danger' : 'stat-ok') +
+    kpiCard('月中最低残高', yen(kpis.minMidMonthBalance), 'ウィンドウ全期間', kpis.minMidMonthBalance < 3000000 ? 'stat-danger' : 'stat-ok') +
+    kpiCard('営業収支合計', yen(kpis.totalOperatingBalance), 'ウィンドウ全期間', kpis.totalOperatingBalance < 0 ? 'stat-danger' : 'stat-ok');
+}
+
+function renderShortage(sp) {
+  const grid = document.getElementById('shortage-grid');
+  grid.innerHTML =
+    kpiCard('月末残高マイナス月', sp.hasNegativeClosingMonth ? '⛔ 発生' : '🟢 なし', '', sp.hasNegativeClosingMonth ? 'stat-danger' : 'stat-ok') +
+    kpiCard('月中3M未満発生', sp.hasSubThreeMillionMonth ? '⛔ 発生' : '🟢 安全', '', sp.hasSubThreeMillionMonth ? 'stat-danger' : 'stat-ok') +
+    kpiCard('累積キャッシュ影響', yen(sp.cumulativeCashImpact), '開始残高比', sp.cumulativeCashImpact < 0 ? 'stat-danger' : 'stat-ok') +
+    kpiCard('推奨アクション', sp.recommendedAction, '', 'stat-highlight');
+}
+
+function renderActions(rows) {
+  const tbody = document.getElementById('actions-rows');
+  tbody.innerHTML = rows.map((r) => `
+    <tr>
+      <td class="priority-${r.priority}">${r.priority}</td>
+      <td>${r.action}</td>
+      <td>${r.criteria}</td>
+      <td>${r.triggered ? '⚠️該当' : '🟢問題なし'}</td>
+      <td class="detail">${r.detail}</td>
+    </tr>
+  `).join('');
+}
+
+function renderChart(months, summaries) {
+  const wrap = document.getElementById('chart-wrap');
+  const tooltip = document.getElementById('chart-tooltip');
+  const width = Math.max(640, wrap.clientWidth || 640);
+  const height = 320;
+  const margin = { top: 16, right: 16, bottom: 28, left: 84 };
+  const innerW = width - margin.left - margin.right;
+  const innerH = height - margin.top - margin.bottom;
+
+  const closing = summaries.map((s) => s.closingBalance);
+  const midLow = summaries.map((s) => s.waterfall.afterPayroll);
+  const allValues = closing.concat(midLow).concat([0]);
+  const min = Math.min(...allValues);
+  const max = Math.max(...allValues);
+  const pad = (max - min) * 0.1 || 1;
+  const yMin = min - pad;
+  const yMax = max + pad;
+
+  const xStep = months.length > 1 ? innerW / (months.length - 1) : innerW;
+  const xAt = (i) => margin.left + i * xStep;
+  const yAt = (v) => margin.top + innerH - ((v - yMin) / (yMax - yMin)) * innerH;
+
+  const gridCount = 5;
+  let gridLines = '';
+  let gridLabels = '';
+  for (let g = 0; g <= gridCount; g++) {
+    const v = yMin + ((yMax - yMin) * g) / gridCount;
+    const y = yAt(v);
+    gridLines += `<line x1="${margin.left}" y1="${y}" x2="${width - margin.right}" y2="${y}" stroke="var(--gridline)" stroke-width="1" />`;
+    gridLabels += `<text x="${margin.left - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="var(--text-muted)">${Math.round(v / 10000).toLocaleString()}万</text>`;
+  }
+  const zeroY = yAt(0);
+  const zeroLine = `<line x1="${margin.left}" y1="${zeroY}" x2="${width - margin.right}" y2="${zeroY}" stroke="var(--baseline)" stroke-width="1.5" />`;
+
+  function pathFor(values) {
+    return values.map((v, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i)} ${yAt(v)}`).join(' ');
+  }
+
+  const line1 = pathFor(closing);
+  const line2 = pathFor(midLow);
+
+  const points1 = closing.map((v, i) => `<circle cx="${xAt(i)}" cy="${yAt(v)}" r="3" fill="var(--series-1)" />`).join('');
+  const points2 = midLow.map((v, i) => `<circle cx="${xAt(i)}" cy="${yAt(v)}" r="3" fill="var(--series-2)" />`).join('');
+
+  const lastIdx = months.length - 1;
+  const endLabel1 = `<text x="${xAt(lastIdx) + 6}" y="${yAt(closing[lastIdx])}" font-size="11" fill="var(--series-1)" dominant-baseline="middle">${yen(closing[lastIdx])}</text>`;
+  const endLabel2 = `<text x="${xAt(lastIdx) + 6}" y="${yAt(midLow[lastIdx]) + 14}" font-size="11" fill="var(--series-2)" dominant-baseline="middle">${yen(midLow[lastIdx])}</text>`;
+
+  let xLabels = '';
+  months.forEach((m, i) => {
+    if (i % Math.ceil(months.length / 8) === 0 || i === lastIdx) {
+      xLabels += `<text x="${xAt(i)}" y="${height - margin.bottom + 16}" text-anchor="middle" font-size="10" fill="var(--text-muted)">${m.slice(2)}</text>`;
+    }
+  });
+
+  // ホバー用の大きい透明ヒット領域（バー幅いっぱい、指定より大きいヒットターゲット）
+  let hitAreas = '';
+  months.forEach((m, i) => {
+    const x = xAt(i) - xStep / 2;
+    hitAreas += `<rect data-idx="${i}" x="${x}" y="${margin.top}" width="${xStep}" height="${innerH}" fill="transparent" class="hit-area" />`;
+  });
+
+  wrap.innerHTML = `
+    <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" style="max-width:100%">
+      ${gridLines}${gridLabels}${zeroLine}
+      <path d="${line1}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="${line2}" fill="none" stroke="var(--series-2)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      ${points1}${points2}
+      ${endLabel1}${endLabel2}
+      ${xLabels}
+      <g id="crosshair" style="display:none"><line x1="0" y1="${margin.top}" x2="0" y2="${margin.top + innerH}" stroke="var(--text-muted)" stroke-width="1" stroke-dasharray="3,3" /></g>
+      ${hitAreas}
+    </svg>
+    <div class="chart-tooltip" id="chart-tooltip"></div>
+  `;
+
+  const svg = wrap.querySelector('svg');
+  const crosshair = wrap.querySelector('#crosshair');
+  const tooltipEl = wrap.querySelector('#chart-tooltip');
+  const DANGER_LABELS = { shortage: '⛔ショート', critical: '⛔緊急', danger: '🔴危険', caution: '🟡注意', safe: '🟢安全' };
+
+  svg.querySelectorAll('.hit-area').forEach((el) => {
+    el.addEventListener('mouseenter', () => { crosshair.style.display = ''; tooltipEl.style.opacity = '1'; });
+    el.addEventListener('mouseleave', () => { crosshair.style.display = 'none'; tooltipEl.style.opacity = '0'; });
+    el.addEventListener('mousemove', (evt) => {
+      const idx = Number(el.dataset.idx);
+      const x = xAt(idx);
+      crosshair.querySelector('line').setAttribute('x1', x);
+      crosshair.querySelector('line').setAttribute('x2', x);
+      const s = summaries[idx];
+      const actualNote = s.actualCategories.length > 0
+        ? `<br/><span style="opacity:0.85">実績反映: ${s.actualCategories.length}科目</span>`
+        : '';
+      tooltipEl.innerHTML = `<strong>${monthLabel(months[idx])}</strong><br/>月末残高: ${yen(s.closingBalance)}<br/>月中最低: ${yen(s.waterfall.afterPayroll)}<br/>判定: ${DANGER_LABELS[s.dangerLevel]}${actualNote}`;
+      const wrapRect = wrap.getBoundingClientRect();
+      const left = Math.min(Math.max(x - 60, 0), wrapRect.width - 180);
+      tooltipEl.style.left = left + 'px';
+      tooltipEl.style.top = '4px';
+    });
+  });
+}
+
+async function load() {
+  try {
+    const data = await fetchJson('/api/forecast/dashboard');
+    document.getElementById('period-label').textContent =
+      `対象期間: ${monthLabel(data.months[0])} 〜 ${monthLabel(data.months[data.months.length - 1])}｜★契約マスタから自動計算`;
+    renderKpis(data.kpis);
+    renderShortage(data.shortagePrediction);
+    renderChart(data.months, data.summaries);
+    renderActions(data.recommendedActions);
+  } catch (err) {
+    document.getElementById('load-error').textContent = err.message;
+  }
+}
+
+load();
+window.addEventListener('resize', () => { load(); });
+</script>
+</body>
+</html>

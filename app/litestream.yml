@@ -1,0 +1,6 @@
+dbs:
+  - path: ${DB_PATH}
+    replicas:
+      - type: gcs
+        bucket: ${LITESTREAM_GCS_BUCKET}
+        path: cashflow-db

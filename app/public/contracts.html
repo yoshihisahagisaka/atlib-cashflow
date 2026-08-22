@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>契約マスタ｜atLIB 資金繰り管理</title>
+<link rel="stylesheet" href="/css/style.css" />
+<script src="/js/auth-nav.js"></script>
+<style>
+  th[data-sort] { cursor: pointer; user-select: none; }
+  th[data-sort]:hover { color: var(--color-text); }
+  th[data-sort] .sort-indicator { display: inline-block; width: 1em; opacity: 0.5; }
+  th[data-sort].sort-active .sort-indicator { opacity: 1; }
+</style>
+</head>
+<body>
+<nav class="app-nav">
+  <div class="brand">atLIB 資金繰り管理</div>
+  <div class="links">
+    <a href="/dashboard.html">ダッシュボード</a>
+    <a href="/contracts.html" class="active">契約マスタ</a>
+    <a href="/monthly.html">月次資金繰り表</a>
+    <a href="/daily.html">日次キャッシュ推移</a>
+    <a href="/actuals.html">実績・予実比較</a>
+    <a href="/strac.html">STRAC分析</a>
+    <a href="/freee-import.html">freee実績取込</a>
+    <a href="/contract-suggestions.html">契約マスタ提案</a>
+    <a href="/excel-import.html">Excel契約マスタ取込</a>
+    <a href="/users.html">ユーザー管理</a>
+    <a href="/settings.html">設定</a>
+    <a href="/guide.html">使い方ガイド</a>
+    <a href="#" id="nav-logout">ログアウト</a>
+  </div>
+</nav>
+
+<div class="page">
+  <h1>契約マスタ</h1>
+  <p class="info-message">★ 入出金の唯一の情報源｜1行=1契約｜ここを編集すると月次資金繰り表・ダッシュボードが自動更新されます。</p>
+
+  <div class="card">
+    <h2 id="form-title">新規契約を追加</h2>
+    <form id="contract-form">
+      <input type="hidden" id="f-id" />
+      <div class="form-grid">
+        <div class="form-row">
+          <label for="f-major">大分類</label>
+          <select id="f-major" required>
+            <option value="入金">入金</option>
+            <option value="出金">出金</option>
+            <option value="財務">財務（借入返済等）</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="f-category">中分類</label>
+          <input type="text" id="f-category" list="category-options" required placeholder="例: 売上-ランニング, 給与, 外注" />
+          <datalist id="category-options"></datalist>
+        </div>
+        <div class="form-row">
+          <label for="f-counterparty">取引先/項目名</label>
+          <input type="text" id="f-counterparty" required />
+        </div>
+        <div class="form-row">
+          <label for="f-amount">金額（円・税込）</label>
+          <input type="number" id="f-amount" min="0" step="1" required />
+        </div>
+        <div class="form-row">
+          <label for="f-frequency">頻度</label>
+          <select id="f-frequency" required>
+            <option value="月次">月次</option>
+            <option value="単発">単発</option>
+            <option value="四半期">四半期</option>
+            <option value="年次">年次</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="f-payday">支払/入金日（表示用）</label>
+          <input type="text" id="f-payday" placeholder="例: 月末, 25日" />
+        </div>
+        <div class="form-row">
+          <label for="f-start">開始月</label>
+          <input type="month" id="f-start" required />
+        </div>
+        <div class="form-row">
+          <label for="f-end">終了月（任意）</label>
+          <input type="month" id="f-end" />
+        </div>
+        <div class="form-row">
+          <label for="f-status">ステータス</label>
+          <select id="f-status" required>
+            <option value="稼働中">稼働中</option>
+            <option value="予定">予定</option>
+            <option value="終了予定">終了予定</option>
+            <option value="停止">停止</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <label for="f-note">備考</label>
+        <textarea id="f-note" rows="2"></textarea>
+      </div>
+      <div class="error-message" id="form-error"></div>
+      <div class="actions">
+        <button type="submit" class="btn" id="submit-btn">追加</button>
+        <button type="button" class="btn btn-secondary" id="cancel-edit-btn" style="display:none">編集をキャンセル</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>契約一覧</h2>
+    <div class="form-row" style="max-width:240px">
+      <label for="filter-status">ステータスで絞り込み</label>
+      <select id="filter-status">
+        <option value="">すべて</option>
+        <option value="稼働中">稼働中</option>
+        <option value="予定">予定</option>
+        <option value="終了予定">終了予定</option>
+        <option value="停止">停止</option>
+      </select>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr id="contract-header-row">
+            <th data-sort="majorCategory">大分類</th><th data-sort="category">中分類</th><th data-sort="counterparty">取引先/項目名</th><th class="num" data-sort="amount">金額</th>
+            <th data-sort="frequency">頻度</th><th data-sort="startMonth">開始月</th><th data-sort="endMonth">終了月</th><th data-sort="status">ステータス</th><th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="contract-rows"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const yen = (n) => new Intl.NumberFormat('ja-JP').format(n) + '円';
+
+async function fetchJson(url, opts) {
+  const res = await fetch(url, opts);
+  if (!res.ok) {
+    let message = res.statusText;
+    try { const body = await res.json(); message = body.error || message; } catch (_e) {}
+    throw new Error(message);
+  }
+  if (res.status === 204) return null;
+  return res.json();
+}
+
+let editingId = null;
+
+function resetForm() {
+  editingId = null;
+  document.getElementById('contract-form').reset();
+  document.getElementById('f-id').value = '';
+  document.getElementById('form-title').textContent = '新規契約を追加';
+  document.getElementById('submit-btn').textContent = '追加';
+  document.getElementById('cancel-edit-btn').style.display = 'none';
+  document.getElementById('form-error').textContent = '';
+}
+
+function fillForm(item) {
+  editingId = item.id;
+  document.getElementById('f-id').value = item.id;
+  document.getElementById('f-major').value = item.majorCategory;
+  document.getElementById('f-category').value = item.category;
+  document.getElementById('f-counterparty').value = item.counterparty;
+  document.getElementById('f-amount').value = item.amount;
+  document.getElementById('f-frequency').value = item.frequency;
+  document.getElementById('f-payday').value = item.payDayText || '';
+  document.getElementById('f-start').value = item.startMonth;
+  document.getElementById('f-end').value = item.endMonth || '';
+  document.getElementById('f-status').value = item.status;
+  document.getElementById('f-note').value = item.note || '';
+  document.getElementById('form-title').textContent = `契約を編集（No.${item.id}）`;
+  document.getElementById('submit-btn').textContent = '更新';
+  document.getElementById('cancel-edit-btn').style.display = 'inline-block';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function statusBadgeClass(status) {
+  if (status === '稼働中') return 'badge-enabled';
+  if (status === '停止') return 'badge-disabled';
+  return 'badge';
+}
+
+async function loadCategories() {
+  // 契約マスタに登録済みのカテゴリ（実績）と、中分類の固定マスタ（category_pay_day_rules、
+  // 契約が1件も無くても15カテゴリが最初から登録済み）の両方をマージする。
+  // 契約が0件の状態でも入力補完が空にならないようにするため。
+  const [contractsData, rulesData] = await Promise.all([
+    fetchJson('/api/contracts/categories'),
+    fetchJson('/api/daily/rules'),
+  ]);
+  const categories = [...new Set([...contractsData.categories, ...rulesData.rules.map((r) => r.category)])].sort();
+  const datalist = document.getElementById('category-options');
+  datalist.innerHTML = categories.map((c) => `<option value="${c}"></option>`).join('');
+}
+
+let currentItems = [];
+let sortState = { field: null, dir: 1 }; // fieldがnullの間はAPIから返る順序（sort_order, id）のまま
+
+function compareValues(a, b, field) {
+  if (field === 'amount') return a.amount - b.amount;
+  if (field === 'startMonth' || field === 'endMonth') {
+    const av = a[field] || ''; // 終了月なし(null)は空文字扱いで昇順では最後に来る
+    const bv = b[field] || '';
+    return av.localeCompare(bv);
+  }
+  return String(a[field]).localeCompare(String(b[field]), 'ja');
+}
+
+function sortedItems() {
+  if (!sortState.field) return [...currentItems];
+  return [...currentItems].sort((a, b) => compareValues(a, b, sortState.field) * sortState.dir);
+}
+
+function updateSortIndicators() {
+  document.querySelectorAll('#contract-header-row th[data-sort]').forEach((th) => {
+    const indicator = th.querySelector('.sort-indicator');
+    if (th.dataset.sort === sortState.field) {
+      th.classList.add('sort-active');
+      indicator.textContent = sortState.dir === 1 ? '▲' : '▼';
+    } else {
+      th.classList.remove('sort-active');
+      indicator.textContent = '▲';
+    }
+  });
+}
+
+function renderRows() {
+  const tbody = document.getElementById('contract-rows');
+  tbody.innerHTML = sortedItems().map((item) => `
+    <tr>
+      <td>${item.majorCategory}</td>
+      <td>${item.category}</td>
+      <td>${item.counterparty}</td>
+      <td class="num">${yen(item.amount)}</td>
+      <td>${item.frequency}</td>
+      <td>${item.startMonth}</td>
+      <td>${item.endMonth || '—'}</td>
+      <td><span class="badge ${statusBadgeClass(item.status)}">${item.status}</span></td>
+      <td class="actions">
+        <button class="btn btn-secondary btn-small" data-edit="${item.id}">編集</button>
+        <button class="btn btn-danger btn-small" data-delete="${item.id}">削除</button>
+      </td>
+    </tr>
+  `).join('');
+
+  tbody.querySelectorAll('[data-edit]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const item = await fetchJson('/api/contracts/' + btn.dataset.edit);
+      fillForm(item);
+    });
+  });
+  tbody.querySelectorAll('[data-delete]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('この契約を削除しますか？（過去の実績記録には影響しません）')) return;
+      await fetchJson('/api/contracts/' + btn.dataset.delete, { method: 'DELETE' });
+      await loadContracts();
+    });
+  });
+}
+
+async function loadContracts() {
+  const status = document.getElementById('filter-status').value;
+  const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+  const data = await fetchJson('/api/contracts' + qs);
+  currentItems = data.items;
+  updateSortIndicators();
+  renderRows();
+}
+
+document.querySelectorAll('#contract-header-row th[data-sort]').forEach((th) => {
+  th.innerHTML = `${th.textContent} <span class="sort-indicator">▲</span>`;
+  th.addEventListener('click', () => {
+    if (sortState.field === th.dataset.sort) {
+      sortState.dir *= -1;
+    } else {
+      sortState = { field: th.dataset.sort, dir: 1 };
+    }
+    updateSortIndicators();
+    renderRows();
+  });
+});
+
+document.getElementById('filter-status').addEventListener('change', loadContracts);
+document.getElementById('cancel-edit-btn').addEventListener('click', resetForm);
+
+document.getElementById('contract-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errorEl = document.getElementById('form-error');
+  errorEl.textContent = '';
+
+  const payload = {
+    externalNo: null,
+    majorCategory: document.getElementById('f-major').value,
+    category: document.getElementById('f-category').value.trim(),
+    counterparty: document.getElementById('f-counterparty').value.trim(),
+    amount: Number(document.getElementById('f-amount').value),
+    frequency: document.getElementById('f-frequency').value,
+    payDayText: document.getElementById('f-payday').value.trim() || null,
+    startMonth: document.getElementById('f-start').value,
+    endMonth: document.getElementById('f-end').value || null,
+    status: document.getElementById('f-status').value,
+    note: document.getElementById('f-note').value.trim() || null,
+    sortOrder: 0,
+  };
+
+  try {
+    if (editingId) {
+      await fetchJson('/api/contracts/' + editingId, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+    } else {
+      await fetchJson('/api/contracts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+    }
+    resetForm();
+    await loadCategories();
+    await loadContracts();
+  } catch (err) {
+    errorEl.textContent = err.message;
+  }
+});
+
+loadCategories();
+loadContracts();
+</script>
+</body>
+</html>

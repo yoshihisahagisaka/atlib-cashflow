@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>使い方ガイド｜atLIB 資金繰り管理</title>
+<link rel="stylesheet" href="/css/style.css" />
+<script src="/js/auth-nav.js"></script>
+<style>
+  .steps { counter-reset: step; list-style: none; padding: 0; margin: 0; }
+  .steps li {
+    counter-increment: step;
+    position: relative;
+    padding: 0.75rem 0 0.75rem 2.75rem;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .steps li:last-child { border-bottom: none; }
+  .steps li::before {
+    content: counter(step);
+    position: absolute;
+    left: 0;
+    top: 0.6rem;
+    width: 1.9rem;
+    height: 1.9rem;
+    border-radius: 50%;
+    background: var(--color-primary);
+    color: #fff;
+    font-weight: 700;
+    font-size: 0.9rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .steps li strong { color: var(--color-primary); }
+  .role-table td:first-child { font-weight: 600; white-space: nowrap; }
+  .dont { color: var(--color-muted); font-size: 0.8rem; }
+</style>
+</head>
+<body>
+<nav class="app-nav">
+  <div class="brand">atLIB 資金繰り管理</div>
+  <div class="links">
+    <a href="/dashboard.html">ダッシュボード</a>
+    <a href="/contracts.html">契約マスタ</a>
+    <a href="/monthly.html">月次資金繰り表</a>
+    <a href="/daily.html">日次キャッシュ推移</a>
+    <a href="/actuals.html">実績・予実比較</a>
+    <a href="/strac.html">STRAC分析</a>
+    <a href="/freee-import.html">freee実績取込</a>
+    <a href="/contract-suggestions.html">契約マスタ提案</a>
+    <a href="/excel-import.html">Excel契約マスタ取込</a>
+    <a href="/users.html">ユーザー管理</a>
+    <a href="/settings.html">設定</a>
+    <a href="/guide.html" class="active">使い方ガイド</a>
+    <a href="#" id="nav-logout">ログアウト</a>
+  </div>
+</nav>
+
+<div class="page page-narrow">
+  <h1>使い方ガイド</h1>
+  <p class="info-message">初期セットアップは完了しています。ここからは「毎月4ステップ」を繰り返すだけで、資金繰り表の精度を保てます。</p>
+
+  <div class="card">
+    <h2>毎月の運用フロー</h2>
+    <ol class="steps">
+      <li>
+        <strong>freeeで「取引」一覧をCSVエクスポートする</strong><br />
+        月初〜月中いつでもOK。過去分を含めた期間でエクスポートして問題ありません（取り込み時に上書きされるだけです）。
+      </li>
+      <li>
+        <strong><a href="/freee-import.html">freee実績取込</a>にそのCSVをアップロードする</strong><br />
+        中分類ごとの実績が自動反映されます。手入力は不要です。初めて見る勘定科目があれば「未マッピング」として表示されるので、下の勘定科目マッピング表で対応する中分類を選んで保存してください（一度設定すれば翌月以降は自動で反映されます）。
+      </li>
+      <li>
+        <strong>同じCSVを<a href="/contract-suggestions.html">契約マスタ提案</a>にもアップロードする</strong><br />
+        契約マスタ（＝将来の予測の元データ）と実際の取引パターンを比較し、「新規に発生した取引」「金額が変わった取引」だけが候補として表示されます。契約マスタと一致している取引先は表示されない（デフォルトで隠れる）ので、<strong>差分だけを確認してチェックを入れ、反映すればOK</strong>です。何もなければ何もしなくて構いません。
+      </li>
+      <li>
+        <strong><a href="/dashboard.html">ダッシュボード</a>／<a href="/monthly.html">月次資金繰り表</a>で資金繰り状況を確認する</strong><br />
+        実績を反映した月は「実績」バッジが付き、それ以外は契約マスタからの予測のまま表示されます。資金ショートの兆候があれば、ダッシュボードの「推奨アクション」に表示されます。
+      </li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h2>実績登録の考え方</h2>
+    <p>実績は<strong>freeeのCSV取込が基本</strong>です。<a href="/actuals.html">実績・予実比較</a>ページにも中分類ごとの手入力欄がありますが、これは「freeeに載らない調整」など<strong>例外的なケース専用</strong>で、毎月使うものではありません。基本フローだけで通常は完結します。</p>
+  </div>
+
+  <div class="card">
+    <h2>予定（契約マスタ）の考え方</h2>
+    <p><a href="/contracts.html">契約マスタ</a>を直接編集するのは、次のような「特殊なケース」のときだけです。</p>
+    <ul>
+      <li>新しい契約（新規顧客・新規外注先など）を追加するとき</li>
+      <li>契約の終了処理（ステータスを「終了予定」「停止」にする）をするとき</li>
+      <li>頻度や開始月など、金額以外の条件を変更するとき</li>
+    </ul>
+    <p>既存契約の<strong>金額の微修正（外注費の実額変動など）は手で追いかける必要はなく</strong>、毎月ステップ3の<a href="/contract-suggestions.html">契約マスタ提案</a>で「金額が変わった」候補として自動的に出てくるので、そこでまとめて反映してください。</p>
+  </div>
+
+  <div class="card">
+    <h2>各ページの役割</h2>
+    <div class="table-scroll">
+      <table class="role-table">
+        <thead><tr><th>ページ</th><th>使う頻度</th><th>目的</th></tr></thead>
+        <tbody>
+          <tr><td><a href="/dashboard.html">ダッシュボード</a></td><td>随時</td><td>資金繰りの現状把握・資金ショート予測・推奨アクション</td></tr>
+          <tr><td><a href="/monthly.html">月次資金繰り表</a></td><td>随時</td><td>月次の入出金内訳の詳細確認（実績反映月はバッジ表示）</td></tr>
+          <tr><td><a href="/daily.html">日次キャッシュ推移</a></td><td>随時</td><td>日次残高の推移確認・特定日のイベント調整</td></tr>
+          <tr><td><a href="/freee-import.html">freee実績取込</a></td><td><strong>毎月</strong></td><td>取引一覧CSVを取り込み、実績を自動反映</td></tr>
+          <tr><td><a href="/contract-suggestions.html">契約マスタ提案</a></td><td><strong>毎月</strong></td><td>契約マスタとの差分（新規・金額変化）をレビューして反映</td></tr>
+          <tr><td><a href="/actuals.html">実績・予実比較</a></td><td>例外時のみ</td><td>freeeに載らない実績の手動調整、実績推移の確認</td></tr>
+          <tr><td><a href="/strac.html">STRAC分析</a></td><td>随時</td><td>売上高・変動費・限界利益・固定費・経常利益の構造をSTRAC図で確認</td></tr>
+          <tr><td><a href="/contracts.html">契約マスタ</a></td><td>変更発生時のみ</td><td>契約の新規追加・終了処理・条件変更</td></tr>
+          <tr><td><a href="/excel-import.html">Excel契約マスタ取込</a></td><td>初期構築時のみ</td><td>資金繰り表Excelから契約マスタを一括投入（通常は再利用しない）</td></tr>
+          <tr><td><a href="/settings.html">設定</a></td><td>ほぼ使わない</td><td>予測開始残高・中分類の引落/入金日ルールの調整</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>よくある質問</h2>
+    <p><strong>Q. freee実績取込で「未マッピング」と表示された場合は？</strong><br />
+    A. そのfreee勘定科目がまだどの中分類にも紐付いていない状態です。<a href="/freee-import.html">freee実績取込</a>ページ下部のマッピング表から、対応する中分類を選んで保存してください。金額がキャッシュフローに関係ない科目（預り金・仮払金など）は、あえて「未設定」のままにして問題ありません（実績には反映されず、誤った合算を防げます）。</p>
+    <p><strong>Q. 契約マスタ提案で大量の候補が出て収集がつかない場合は？</strong><br />
+    A. 一覧は自動検出なので、少額の交通費精算なども候補として出ることがあります。<strong>金額が大きいもの・見覚えのある取引先のものから優先してチェック</strong>すれば十分です。無視した候補は次回のアップロード時にも再度候補として出てくるので、取りこぼす心配はありません。</p>
+    <p><strong>Q. 既存顧客の単価が途中の月から上がる（下がる）場合は、どう入力する？</strong><br />
+    A. 契約マスタは<strong>1行=1契約=金額固定</strong>の設計なので、金額が変わる場合は「既存行を変更前月で終了させて、新しい金額で行を追加」します。例：ランニング500万円の顧客が9月から600万円になる場合、
+    <ol class="steps">
+      <li>既存の500万円の行を<a href="/contracts.html">契約マスタ</a>で「編集」→ <strong>終了月</strong>を8月に設定して保存（開始月・金額はそのまま）</li>
+      <li>「新規契約を追加」で同じ中分類・取引先の行を作成 → <strong>金額</strong>を600万円、<strong>開始月</strong>を9月、終了月は空欄のまま保存</li>
+    </ol>
+    こうすると8月までは500万・9月以降は600万として月次資金繰り表・ダッシュボードに自動反映されます。</p>
+    <p class="dont">※ このページの内容は運用ルールのメモです。仕組みそのものの詳細は各ページの案内文（画面上部のグレーの説明文）も参照してください。</p>
+  </div>
+</div>
+</body>
+</html>
