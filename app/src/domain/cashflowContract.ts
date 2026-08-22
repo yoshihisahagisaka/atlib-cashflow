@@ -133,8 +133,8 @@ export const EXPENSE_CATEGORY_ROWS: ExpenseCategoryRow[] = [
   { key: 'payroll', label: '⑤ 給与・役員報酬', categories: ['給与'] },
   { key: 'subcontract', label: '⑥ 外注エンジニア費', categories: ['外注'] },
   { key: 'rent', label: '⑦ 地代家賃・オフィス費+通信費', categories: ['固定費'] },
-  { key: 'consumptionTax', label: '⑨ 消費税納付', categories: ['税金-消費税'] },
-  { key: 'corporateTax', label: '⑩ 法人税等・その他税金', categories: ['税金-法人税'] },
+  { key: 'consumptionTax', label: '⑧ 消費税納付', categories: ['税金-消費税'] },
+  { key: 'corporateTax', label: '⑨ 法人税等・その他税金', categories: ['税金-法人税'] },
 ];
 
 export const FINANCE_CATEGORY_GROUPS = {

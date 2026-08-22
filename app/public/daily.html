@@ -6,6 +6,12 @@
 <title>日次キャッシュ推移｜atLIB 資金繰り管理</title>
 <link rel="stylesheet" href="/css/style.css" />
 <script src="/js/auth-nav.js"></script>
+<style>
+  tr.weekend td { background: #fafaf8; }
+  .badge-safe.badge-quiet { background: transparent; color: var(--text-muted, #898781); padding: 0; }
+  details.card summary { cursor: pointer; font-weight: 600; color: var(--color-primary); }
+  details.card[open] summary { margin-bottom: 1rem; }
+</style>
 </head>
 <body>
 <nav class="app-nav">
@@ -30,9 +36,14 @@
   </div>
 </nav>
 
-<div class="page">
-  <h1>日次キャッシュ推移</h1>
-  <p class="info-message">★ 契約マスタから中分類の引落/入金日ルールに基づき自動生成。特定の日付だけ実態と違う場合は下のフォームから上書き・追加・非表示にできます（引落/入金日ルールは<a href="/settings.html">設定</a>で編集可能）。</p>
+<div class="page page-wide">
+  <div class="page-head">
+    <h1>日次キャッシュ推移</h1>
+    <button type="button" class="info-toggle" id="page-info-toggle" aria-expanded="false" title="このページについて">i</button>
+  </div>
+  <div class="info-popover" id="page-info-popover">
+    <p class="info-message">★ 契約マスタから中分類の引落/入金日ルールに基づき自動生成。特定の日付だけ実態と違う場合は各行の「上書き」「非表示」ボタンや下部の「手動エントリを追加」から編集できます（引落/入金日ルールは<a href="/settings.html">設定</a>で編集可能）。</p>
+  </div>
 
   <div class="card">
     <div class="form-row" style="max-width:220px">
@@ -50,47 +61,49 @@
     </div>
   </div>
 
-  <div class="card">
-    <h2 id="form-title">手動エントリを追加</h2>
-    <p class="info-message">既存の自動イベント行の「上書き」「非表示」ボタンからも編集できます。</p>
-    <form id="entry-form">
-      <input type="hidden" id="f-overrides-key" />
-      <div class="form-grid">
-        <div class="form-row">
-          <label for="f-action">種別</label>
-          <select id="f-action">
-            <option value="add">追加</option>
-            <option value="override">上書き</option>
-          </select>
+  <details class="card" id="entry-form-details">
+    <summary id="form-title">＋手動エントリを追加</summary>
+    <div>
+      <p class="info-message">既存の自動イベント行の「上書き」「非表示」ボタンからも編集できます。</p>
+      <form id="entry-form">
+        <input type="hidden" id="f-overrides-key" />
+        <div class="form-grid">
+          <div class="form-row">
+            <label for="f-action">種別</label>
+            <select id="f-action">
+              <option value="add">追加</option>
+              <option value="override">上書き</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="f-date">日付</label>
+            <input type="date" id="f-date" required />
+          </div>
+          <div class="form-row">
+            <label for="f-label">イベント名</label>
+            <input type="text" id="f-label" required />
+          </div>
+          <div class="form-row">
+            <label for="f-in">入金額</label>
+            <input type="number" id="f-in" min="0" value="0" />
+          </div>
+          <div class="form-row">
+            <label for="f-out">出金額</label>
+            <input type="number" id="f-out" min="0" value="0" />
+          </div>
         </div>
         <div class="form-row">
-          <label for="f-date">日付</label>
-          <input type="date" id="f-date" required />
+          <label for="f-note">備考</label>
+          <input type="text" id="f-note" />
         </div>
-        <div class="form-row">
-          <label for="f-label">イベント名</label>
-          <input type="text" id="f-label" required />
+        <div class="error-message" id="form-error"></div>
+        <div class="actions">
+          <button type="submit" class="btn" id="submit-btn">追加</button>
+          <button type="button" class="btn btn-secondary" id="cancel-btn" style="display:none">キャンセル</button>
         </div>
-        <div class="form-row">
-          <label for="f-in">入金額</label>
-          <input type="number" id="f-in" min="0" value="0" />
-        </div>
-        <div class="form-row">
-          <label for="f-out">出金額</label>
-          <input type="number" id="f-out" min="0" value="0" />
-        </div>
-      </div>
-      <div class="form-row">
-        <label for="f-note">備考</label>
-        <input type="text" id="f-note" />
-      </div>
-      <div class="error-message" id="form-error"></div>
-      <div class="actions">
-        <button type="submit" class="btn" id="submit-btn">追加</button>
-        <button type="button" class="btn btn-secondary" id="cancel-btn" style="display:none">キャンセル</button>
-      </div>
-    </form>
-  </div>
+      </form>
+    </div>
+  </details>
 </div>
 
 <script>
@@ -120,11 +133,23 @@ function weekdayOf(dateStr) {
   return WEEKDAYS[d.getUTCDay()];
 }
 
+function isWeekend(dateStr) {
+  const d = new Date(dateStr + 'T00:00:00Z').getUTCDay();
+  return d === 0 || d === 6;
+}
+
+document.getElementById('page-info-toggle').addEventListener('click', () => {
+  const popover = document.getElementById('page-info-popover');
+  const btn = document.getElementById('page-info-toggle');
+  const open = popover.classList.toggle('open');
+  btn.setAttribute('aria-expanded', String(open));
+});
+
 function resetForm() {
   document.getElementById('entry-form').reset();
   document.getElementById('f-overrides-key').value = '';
   document.getElementById('f-action').value = 'add';
-  document.getElementById('form-title').textContent = '手動エントリを追加';
+  document.getElementById('form-title').textContent = '＋手動エントリを追加';
   document.getElementById('submit-btn').textContent = '追加';
   document.getElementById('cancel-btn').style.display = 'none';
   document.getElementById('form-error').textContent = '';
@@ -140,6 +165,7 @@ function startOverride(ev) {
   document.getElementById('form-title').textContent = `イベントを上書き（${ev.label} / ${ev.date}）`;
   document.getElementById('submit-btn').textContent = '上書きを保存';
   document.getElementById('cancel-btn').style.display = 'inline-block';
+  document.getElementById('entry-form-details').open = true;
   window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
 }
 
@@ -176,26 +202,31 @@ async function loadMonth() {
   try {
     const data = await fetchJson('/api/daily/' + month);
     const tbody = document.getElementById('event-rows');
-    tbody.innerHTML = data.events.map((ev) => `
-      <tr>
+    tbody.innerHTML = data.events.map((ev) => {
+      const judgment = ev.dangerLevel === 'safe'
+        ? `<span class="badge badge-safe badge-quiet">安全</span>`
+        : `<span class="badge ${DANGER_BADGE_CLASS[ev.dangerLevel]}">${DANGER_LABELS[ev.dangerLevel]}</span>`;
+      return `
+      <tr class="${isWeekend(ev.date) ? 'weekend' : ''}">
         <td>${ev.date}</td>
         <td>${weekdayOf(ev.date)}</td>
         <td>${ev.label}${ev.note ? ' <span class="info-message">(' + ev.note + ')</span>' : ''}</td>
         <td class="num">${ev.inAmount ? yen(ev.inAmount) : '—'}</td>
         <td class="num">${ev.outAmount ? yen(ev.outAmount) : '—'}</td>
         <td class="num">${yen(ev.balance)}</td>
-        <td><span class="badge ${DANGER_BADGE_CLASS[ev.dangerLevel]}">${DANGER_LABELS[ev.dangerLevel]}</span></td>
+        <td>${judgment}</td>
         <td>${ev.source === 'manual' ? '手動' : '自動'}</td>
         <td class="actions">
           ${ev.source === 'auto'
-            ? `<button class="btn btn-secondary btn-small" data-override='${JSON.stringify(ev).replace(/'/g, '&apos;')}'>上書き</button>
-               <button class="btn btn-danger btn-small" data-suppress='${JSON.stringify(ev).replace(/'/g, '&apos;')}'>非表示</button>`
+            ? `<button class="btn btn-small" data-override='${JSON.stringify(ev).replace(/'/g, '&apos;')}'>上書き</button>
+               <button class="btn btn-secondary btn-small" data-suppress='${JSON.stringify(ev).replace(/'/g, '&apos;')}'>非表示</button>`
             : ev.manualEntryId
               ? `<button class="btn btn-danger btn-small" data-delete="${ev.manualEntryId}">削除</button>`
               : ''}
         </td>
       </tr>
-    `).join('');
+    `;
+    }).join('');
 
     tbody.querySelectorAll('[data-override]').forEach((btn) => {
       btn.addEventListener('click', () => startOverride(JSON.parse(btn.dataset.override.replace(/&apos;/g, "'"))));

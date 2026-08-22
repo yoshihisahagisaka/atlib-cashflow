@@ -30,7 +30,7 @@ export function computeShortagePrediction(summaries: MonthlySummary[], openingBa
   const last = summaries[summaries.length - 1];
 
   let recommendedAction: string;
-  if (minMidMonth < 0) recommendedAction = '★資金調達を最優先';
+  if (minMidMonth < 0) recommendedAction = '🚨資金調達を最優先';
   else if (minMidMonth < 3_000_000) recommendedAction = '融資検討・支出精査';
   else if (minMidMonth < 5_000_000) recommendedAction = '支払サイト交渉';
   else recommendedAction = '通常運転';

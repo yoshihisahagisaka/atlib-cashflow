@@ -8,13 +8,26 @@
 <script src="/js/auth-nav.js"></script>
 <style>
   td.section-head { background: #f3f4f6; font-weight: 700; color: var(--color-primary); }
-  td.balance-row { font-weight: 700; }
+  tr.balance-row td { font-weight: 700; }
   td.negative { color: var(--color-danger); }
   td.num .actual-tag {
     display: inline-block; margin-left: 0.35rem; font-size: 0.65rem; font-weight: 700;
     color: var(--color-accent-dark); background: #d9f5ee; border-radius: 3px; padding: 0.05rem 0.3rem;
     vertical-align: middle;
   }
+  td.num .min-badge {
+    display: inline-block; margin-left: 0.35rem; font-size: 0.62rem; font-weight: 700;
+    color: var(--color-orange-dark); background: #fff4e5; border-radius: 3px; padding: 0.05rem 0.3rem;
+    vertical-align: middle;
+  }
+  td.current-month, th.current-month { background: #f2f5fb; }
+  tr.balance-row td.negative { background: #fef2f2; }
+  .month-badge-strip { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .month-badge-chip {
+    display: flex; align-items: center; gap: 0.4rem; padding: 0.35rem 0.6rem;
+    border: 1px solid var(--color-border); border-radius: 6px; font-size: 0.8rem;
+  }
+  .month-badge-chip.current-month { border-color: var(--color-primary); }
 </style>
 </head>
 <body>
@@ -40,15 +53,26 @@
   </div>
 </nav>
 
-<div class="page">
-  <h1>月次資金繰り表</h1>
+<div class="page page-wide">
+  <div class="page-head">
+    <h1>月次資金繰り表</h1>
+    <button type="button" class="info-toggle" id="page-info-toggle" aria-expanded="false" title="このページについて">i</button>
+  </div>
   <p class="info-message" id="period-label"></p>
-  <p class="info-message"><span class="actual-tag" style="display:inline-block;margin-left:0;background:#d9f5ee;color:var(--color-accent-dark);border-radius:3px;padding:0.05rem 0.3rem;font-size:0.7rem;font-weight:700">実績</span> の付いたセルは契約マスタの予測値ではなく、記録済みの実績値を表示しています。</p>
+  <div class="info-popover" id="page-info-popover">
+    <p class="info-message"><span class="actual-tag" style="display:inline-block;margin-left:0;background:#d9f5ee;color:var(--color-accent-dark);border-radius:3px;padding:0.05rem 0.3rem;font-size:0.7rem;font-weight:700">実績</span> の付いたセルは契約マスタの予測値ではなく、記録済みの実績値を表示しています。</p>
+    <p class="info-message"><span class="min-badge" style="display:inline-block;margin-left:0">▼最低</span> は「月中キャッシュ推移」内でその月の残高が最も低くなったタイミングを示します（月によって変わります）。</p>
+  </div>
   <div class="quick-links" style="margin-bottom:1.5rem">
     <a class="btn btn-secondary" href="/api/export/excel">Excelエクスポート</a>
     <a class="btn btn-secondary" href="/api/export/pdf?view=monthly">PDFエクスポート</a>
   </div>
   <div class="error-message" id="load-error"></div>
+
+  <div class="card">
+    <h2>月中最低残高判定（サマリー）</h2>
+    <div class="month-badge-strip" id="danger-summary"></div>
+  </div>
 
   <div class="card">
     <div class="table-scroll">
@@ -63,7 +87,14 @@ const yen = (n) => {
   const sign = n < 0 ? '-' : '';
   return sign + new Intl.NumberFormat('ja-JP').format(Math.abs(n));
 };
-const numClass = (n) => 'num' + (n < 0 ? ' negative' : '');
+const numClass = (n, opts = {}) => 'num' + (n < 0 && !opts.plain ? ' negative' : '') + (opts.currentMonth ? ' current-month' : '');
+
+document.getElementById('page-info-toggle').addEventListener('click', () => {
+  const popover = document.getElementById('page-info-popover');
+  const btn = document.getElementById('page-info-toggle');
+  const open = popover.classList.toggle('open');
+  btn.setAttribute('aria-expanded', String(open));
+});
 
 const DANGER_LABELS = {
   shortage: '⛔ショート',
@@ -102,15 +133,25 @@ function anyActual(actualCategories, categories) {
   return categories.some((c) => actualCategories.includes(c));
 }
 
+let currentIdx = -1;
+
 function row(label, cells, opts = {}) {
   const cls = opts.cls || '';
   const actualFlags = opts.actualFlags || [];
-  const cellsHtml = cells.map((v, i) => `<td class="${numClass(v)}">${yen(v)}${actualFlags[i] ? '<span class="actual-tag">実績</span>' : ''}</td>`).join('');
+  const cellsHtml = cells.map((v, i) => {
+    const cellOpts = { plain: opts.plain, currentMonth: i === currentIdx };
+    return `<td class="${numClass(v, cellOpts)}">${yen(v)}${actualFlags[i] ? '<span class="actual-tag">実績</span>' : ''}</td>`;
+  }).join('');
   return `<tr class="${cls}"><td>${label}</td>${cellsHtml}</tr>`;
 }
 
 function sectionHeadRow(label, colCount) {
   return `<tr><td class="section-head" colspan="${colCount + 1}">${label}</td></tr>`;
+}
+
+function currentYearMonth() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 }
 
 async function load() {
@@ -119,9 +160,18 @@ async function load() {
     const { months, summaries } = data;
     document.getElementById('period-label').textContent =
       `対象期間: ${monthLabel(months[0])} 〜 ${monthLabel(months[months.length - 1])}｜★契約マスタから自動計算`;
+    currentIdx = months.indexOf(currentYearMonth());
+
+    const dangerSummary = document.getElementById('danger-summary');
+    dangerSummary.innerHTML = summaries.map((s, i) => `
+      <div class="month-badge-chip${i === currentIdx ? ' current-month' : ''}">
+        <span>${monthLabel(months[i])}</span>
+        <span class="badge ${DANGER_BADGE_CLASS[s.dangerLevel]}">${DANGER_LABELS[s.dangerLevel]}</span>
+      </div>
+    `).join('');
 
     const colCount = months.length;
-    const head = `<thead><tr><th>科目</th>${months.map((m) => `<th class="num">${monthLabel(m)}</th>`).join('')}</tr></thead>`;
+    const head = `<thead><tr><th>科目</th>${months.map((m, i) => `<th class="num${i === currentIdx ? ' current-month' : ''}">${monthLabel(m)}</th>`).join('')}</tr></thead>`;
 
     const body = [];
     body.push(row('前月繰越残高', summaries.map((s) => s.openingBalance)));
@@ -143,9 +193,10 @@ async function load() {
     expenseLabels.forEach((label, idx) => {
       body.push(row(label, summaries.map((s) => s.expense.rows[idx].amount), {
         actualFlags: summaries.map((s) => anyActual(s.actualCategories, s.expense.rows[idx].categories)),
+        plain: true,
       }));
     });
-    body.push(row('営業支出合計', summaries.map((s) => s.expense.total), { cls: 'row-total' }));
+    body.push(row('営業支出合計', summaries.map((s) => s.expense.total), { cls: 'row-total', plain: true }));
 
     body.push(row('営業収支', summaries.map((s) => s.operatingBalance), { cls: 'balance-row' }));
 
@@ -164,10 +215,27 @@ async function load() {
     body.push(row('月末残高（予測）', summaries.map((s) => s.closingBalance), { cls: 'balance-row' }));
 
     body.push(sectionHeadRow('【月中キャッシュ推移】', colCount));
-    body.push(row('月初残高（1日）', summaries.map((s) => s.waterfall.afterOpeningBalance)));
-    body.push(row('社会保険料引落後', summaries.map((s) => s.waterfall.afterSocialInsurance)));
-    body.push(row('給与支払後 ★月中最低残高', summaries.map((s) => s.waterfall.afterPayroll)));
-    body.push(row('売掛金入金後', summaries.map((s) => s.waterfall.afterReceivables)));
+    const WATERFALL_STEPS = [
+      { key: 'afterOpeningBalance', label: '月初残高（1日）' },
+      { key: 'afterSocialInsurance', label: '社会保険料引落後' },
+      { key: 'afterPayroll', label: '給与支払後' },
+      { key: 'afterReceivables', label: '売掛金入金後' },
+    ];
+    const minKeyPerMonth = summaries.map((s) => {
+      let minKey = WATERFALL_STEPS[0].key;
+      for (const { key } of WATERFALL_STEPS) {
+        if (s.waterfall[key] < s.waterfall[minKey]) minKey = key;
+      }
+      return minKey;
+    });
+    WATERFALL_STEPS.forEach(({ key, label }) => {
+      const cellsHtml = summaries.map((s, i) => {
+        const v = s.waterfall[key];
+        const isMin = minKeyPerMonth[i] === key;
+        return `<td class="${numClass(v, { currentMonth: i === currentIdx })}">${yen(v)}${isMin ? '<span class="min-badge" title="この月の最低残高">▼最低</span>' : ''}</td>`;
+      }).join('');
+      body.push(`<tr><td>${label}</td>${cellsHtml}</tr>`);
+    });
 
     const dangerCells = summaries
       .map((s) => `<td class="num"><span class="badge ${DANGER_BADGE_CLASS[s.dangerLevel]}">${DANGER_LABELS[s.dangerLevel]}</span></td>`)

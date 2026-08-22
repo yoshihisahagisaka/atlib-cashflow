@@ -80,7 +80,7 @@
   </div>
 </nav>
 
-<div class="page">
+<div class="page page-wide">
   <h1>資金繰り管理ダッシュボード</h1>
   <p class="info-message" id="period-label"></p>
   <div class="error-message" id="load-error"></div>
@@ -135,24 +135,28 @@ function monthLabel(ym) {
   return `${y}年${Number(m)}月`;
 }
 
-function kpiCard(title, value, sub, statClass) {
-  return `<div class="dash-card"><h2>${title}</h2><p class="dash-stat ${statClass || ''}">${value}</p><p class="dash-sub">${sub}</p></div>`;
+function kpiCard(title, value, sub, statClass, titleHint) {
+  const heading = titleHint ? `<h2 title="${titleHint}">${title} <span style="cursor:help">ⓘ</span></h2>` : `<h2>${title}</h2>`;
+  return `<div class="dash-card">${heading}<p class="dash-stat ${statClass || ''}">${value}</p><p class="dash-sub">${sub}</p></div>`;
 }
+
+const WINDOW_HINT = '「ウィンドウ」＝ダッシュボードが予測対象としている期間（対象期間）全体を指します。';
+const THREE_M_HINT = '「3M」＝300万円（3 Million円）のことです。';
 
 function renderKpis(kpis) {
   const grid = document.getElementById('kpi-grid');
   grid.innerHTML =
     kpiCard('現在残高', yen(kpis.currentBalance), '予測開始時点') +
-    kpiCard('ウィンドウ最終月の残高', yen(kpis.balanceAfterWindow), '', kpis.balanceAfterWindow < 0 ? 'stat-danger' : 'stat-ok') +
-    kpiCard('月中最低残高', yen(kpis.minMidMonthBalance), 'ウィンドウ全期間', kpis.minMidMonthBalance < 3000000 ? 'stat-danger' : 'stat-ok') +
-    kpiCard('営業収支合計', yen(kpis.totalOperatingBalance), 'ウィンドウ全期間', kpis.totalOperatingBalance < 0 ? 'stat-danger' : 'stat-ok');
+    kpiCard('ウィンドウ最終月の残高', yen(kpis.balanceAfterWindow), '', kpis.balanceAfterWindow < 0 ? 'stat-danger' : 'stat-ok', WINDOW_HINT) +
+    kpiCard('月中最低残高', yen(kpis.minMidMonthBalance), 'ウィンドウ全期間', kpis.minMidMonthBalance < 3000000 ? 'stat-danger' : 'stat-ok', WINDOW_HINT) +
+    kpiCard('営業収支合計', yen(kpis.totalOperatingBalance), 'ウィンドウ全期間', kpis.totalOperatingBalance < 0 ? 'stat-danger' : 'stat-ok', WINDOW_HINT);
 }
 
 function renderShortage(sp) {
   const grid = document.getElementById('shortage-grid');
   grid.innerHTML =
     kpiCard('月末残高マイナス月', sp.hasNegativeClosingMonth ? '⛔ 発生' : '🟢 なし', '', sp.hasNegativeClosingMonth ? 'stat-danger' : 'stat-ok') +
-    kpiCard('月中3M未満発生', sp.hasSubThreeMillionMonth ? '⛔ 発生' : '🟢 安全', '', sp.hasSubThreeMillionMonth ? 'stat-danger' : 'stat-ok') +
+    kpiCard('月中3M未満発生', sp.hasSubThreeMillionMonth ? '⛔ 発生' : '🟢 安全', '', sp.hasSubThreeMillionMonth ? 'stat-danger' : 'stat-ok', THREE_M_HINT) +
     kpiCard('累積キャッシュ影響', yen(sp.cumulativeCashImpact), '開始残高比', sp.cumulativeCashImpact < 0 ? 'stat-danger' : 'stat-ok') +
     kpiCard('推奨アクション', sp.recommendedAction, '', 'stat-highlight');
 }

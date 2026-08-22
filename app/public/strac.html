@@ -86,9 +86,14 @@
   </div>
 </nav>
 
-<div class="page">
-  <h1>STRAC分析</h1>
-  <p class="info-message">契約マスタの予測に実績（記録済み月）を反映したローリング値を使って、売上高・変動費・限界利益・固定費・経常利益の構造をSTRAC図で表示します。売上高は「売上-ランニング/新規/スポット」のみで、助成金は参考値として除外しています。</p>
+<div class="page page-wide">
+  <div class="page-head">
+    <h1>STRAC分析</h1>
+    <button type="button" class="info-toggle" id="page-info-toggle" aria-expanded="false" title="このページについて">i</button>
+  </div>
+  <div class="info-popover" id="page-info-popover">
+    <p class="info-message">契約マスタの予測に実績（記録済み月）を反映したローリング値を使って、売上高・変動費・限界利益・固定費・経常利益の構造をSTRAC図で表示します。売上高は「売上-ランニング/新規/スポット」のみで、助成金は参考値として除外しています。</p>
+  </div>
 
   <div class="card">
     <h2>対象期間</h2>
@@ -183,6 +188,13 @@ function monthLabel(ym) {
   return `${y}/${Number(m)}`;
 }
 
+document.getElementById('page-info-toggle').addEventListener('click', () => {
+  const popover = document.getElementById('page-info-popover');
+  const btn = document.getElementById('page-info-toggle');
+  const open = popover.classList.toggle('open');
+  btn.setAttribute('aria-expanded', String(open));
+});
+
 function currentRange() {
   const mode = document.querySelector('input[name="period-mode"]:checked').value;
   if (mode === 'single') {
@@ -202,54 +214,76 @@ function currentRange() {
 function renderStracChart(summary) {
   const wrap = document.getElementById('chart-wrap');
   const width = Math.max(640, wrap.clientWidth || 640);
-  const barHeight = 56;
-  const gap = 18;
-  const height = barHeight * 3 + gap * 2 + 60;
-  const margin = { top: 10, left: 12, right: 12 };
+  const height = 380;
+  const margin = { top: 10, left: 12, right: 12, bottom: 30 };
   const innerW = width - margin.left - margin.right;
+  const innerH = height - margin.top - margin.bottom;
+  const colGap = 10;
+  const colW = (innerW - colGap * 2) / 3;
 
-  const revenue = summary.revenue;
-  const variableCost = summary.variableCost;
-  const fixedCost = summary.fixedCost;
-  const marginalProfit = Math.max(summary.marginalProfit, 0);
+  const revenue = Math.max(summary.revenue, 0);
+  const variableCost = Math.max(summary.variableCost, 0);
+  const marginalProfit = summary.marginalProfit;
+  const fixedCost = Math.max(summary.fixedCost, 0);
   const operatingProfit = summary.operatingProfit;
+  const revenueScale = Math.max(revenue, 1);
 
-  const scaleBase = Math.max(revenue, variableCost + fixedCost, 1);
-  const w = (v) => (Math.max(v, 0) / scaleBase) * innerW;
+  const varH = innerH * Math.min(variableCost / revenueScale, 1);
+  const marginH = Math.max(innerH - varH, 0);
 
-  const rW = w(revenue);
-  const vW = w(variableCost);
-  const mW = w(marginalProfit);
-  const fW = Math.min(w(fixedCost), mW);
-  const pW = operatingProfit > 0 ? Math.max(mW - fW, 0) : 0;
+  const x0 = margin.left;
+  const x1 = x0 + colW + colGap;
+  const x2 = x1 + colW + colGap;
+  const yMarginTop = margin.top + varH;
 
-  const y0 = margin.top;
-  const y1 = margin.top + barHeight + gap;
-  const y2 = margin.top + (barHeight + gap) * 2;
-
-  const seg = (x, y, segW, color, label, amount) => {
-    if (segW <= 0) return '';
-    const labelX = x + segW / 2;
-    return `
-      <rect x="${x}" y="${y}" width="${segW}" height="${barHeight}" fill="${color}" rx="4" />
-      <text x="${labelX}" y="${y + barHeight / 2 - 6}" text-anchor="middle" font-size="11" fill="var(--text-secondary)">${label}</text>
-      <text x="${labelX}" y="${y + barHeight / 2 + 12}" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text-primary)">${yen(amount)}</text>
-    `;
+  // ブロック内に収まる場合のみラベル/金額/構成比を描画する（狭すぎる場合は色帯のみ）
+  const block = (x, y, w, h, color, label, amount) => {
+    if (h <= 0 || w <= 0) return '';
+    const pctOfRevenue = revenue > 0 ? amount / revenue : null;
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    let text = '';
+    if (h >= 46 && w >= 70) {
+      text = `
+        <text x="${cx}" y="${cy - 14}" text-anchor="middle" font-size="12" fill="var(--text-secondary)">${label}</text>
+        <text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text-primary)">${yen(amount)}</text>
+        ${pctOfRevenue !== null ? `<text x="${cx}" y="${cy + 20}" text-anchor="middle" font-size="10" fill="var(--text-muted)">対売上 ${pct(pctOfRevenue)}</text>` : ''}
+      `;
+    } else if (h >= 22) {
+      text = `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="11" fill="var(--text-primary)">${label} ${yen(amount)}</text>`;
+    }
+    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${color}" rx="4" />${text}`;
   };
 
-  let lossNote = '';
-  if (operatingProfit < 0) {
-    lossNote = `<text x="${margin.left}" y="${y2 + barHeight + 22}" font-size="12" font-weight="700" fill="var(--seg-loss)">経常損失: ${yen(operatingProfit)}（固定費が限界利益を上回っています）</text>`;
+  const colHeadings = `
+    <text x="${x0 + colW / 2}" y="${margin.top - 4}" text-anchor="middle" font-size="10" fill="var(--text-muted)">①売上高</text>
+    <text x="${x1 + colW / 2}" y="${margin.top - 4}" text-anchor="middle" font-size="10" fill="var(--text-muted)">②内訳</text>
+    <text x="${x2 + colW / 2}" y="${margin.top - 4}" text-anchor="middle" font-size="10" fill="var(--text-muted)">③粗利の内訳</text>
+  `;
+
+  let col3 = '';
+  let note = '';
+  if (marginalProfit > 0) {
+    const marginBase = Math.max(marginalProfit, 1);
+    const fixedH = marginH * Math.min(fixedCost / marginBase, 1);
+    const profitH = Math.max(marginH - fixedH, 0);
+    col3 = block(x2, yMarginTop, colW, fixedH, 'var(--seg-fixed)', '固定費', fixedCost) +
+      block(x2, yMarginTop + fixedH, colW, profitH, operatingProfit >= 0 ? 'var(--seg-profit)' : 'var(--seg-loss)', '利益', operatingProfit);
+    if (operatingProfit < 0) {
+      note = `<text x="${margin.left}" y="${height - 8}" font-size="12" font-weight="700" fill="var(--seg-loss)">経常損失: ${yen(operatingProfit)}（固定費が限界利益を上回っています）</text>`;
+    }
+  } else {
+    note = `<text x="${margin.left}" y="${height - 8}" font-size="12" font-weight="700" fill="var(--seg-loss)">限界利益が0以下のため、固定費/利益の内訳（③）は表示できません（変動費が売上高を上回っています）</text>`;
   }
 
   wrap.innerHTML = `
     <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" style="max-width:100%">
-      ${seg(margin.left, y0, rW, 'var(--seg-revenue)', '売上高', revenue)}
-      ${seg(margin.left, y1, vW, 'var(--seg-variable)', '変動費', variableCost)}
-      ${seg(margin.left + vW, y1, mW, 'var(--seg-margin)', '限界利益', summary.marginalProfit)}
-      ${seg(margin.left + vW, y2, fW, 'var(--seg-fixed)', '固定費', fixedCost)}
-      ${seg(margin.left + vW + fW, y2, pW, operatingProfit >= 0 ? 'var(--seg-profit)' : 'var(--seg-loss)', '利益', operatingProfit)}
-      ${lossNote}
+      ${colHeadings}
+      ${block(x0, margin.top, colW, innerH, 'var(--seg-revenue)', '売上高', revenue)}
+      ${block(x1, margin.top, colW, varH, 'var(--seg-variable)', '変動費', variableCost)}
+      ${block(x1, yMarginTop, colW, marginH, 'var(--seg-margin)', '限界利益', marginalProfit)}
+      ${col3}
+      ${note}
     </svg>
   `;
 }

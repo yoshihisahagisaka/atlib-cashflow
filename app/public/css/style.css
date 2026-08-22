@@ -259,6 +259,17 @@ label {
 .badge-enabled { background: #d9f5ee; color: var(--color-accent-dark); }
 .badge-disabled { background: #f3f4f6; color: #6b7280; }
 
+.page-head { display: flex; align-items: center; gap: 0.4rem; }
+.info-toggle {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 1.3rem; height: 1.3rem; border-radius: 50%; border: none;
+  background: #eef1f5; color: var(--color-primary); font-size: 0.8rem; font-weight: 700;
+  cursor: pointer; user-select: none; padding: 0;
+}
+.info-popover { display: none; margin: 0.5rem 0 1rem; padding: 0.75rem 1rem; background: #f8fafc; border: 1px solid var(--color-border); border-radius: 6px; }
+.info-popover.open { display: block; }
+.info-popover p.info-message { margin: 0.3rem 0; }
+
 .actions {
   display: flex;
   gap: 0.4rem;
