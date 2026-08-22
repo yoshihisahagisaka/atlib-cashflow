@@ -10,15 +10,40 @@
   td.negative { color: var(--color-danger); }
   td.positive { color: var(--color-accent-dark); }
   .fix-status { font-size: 0.85rem; color: var(--text-secondary, #52514e); }
-  .fix-badge { display:inline-block; margin-left:0.4rem; border-radius:3px; padding:0.05rem 0.35rem; font-size:0.68rem; font-weight:700; vertical-align:middle; }
-  .fix-badge-fixed { background:#d9f5ee; color:var(--color-accent-dark); }
-  .fix-badge-live { background:#f0eee7; color:var(--text-muted, #898781); }
-  .cell-sub { font-size:0.75rem; opacity:0.75; margin-top:0.1rem; }
-  #trend-table th:first-child, #trend-table td:first-child {
-    position: sticky; left: 0; background: #fff; border-right: 1px solid var(--color-border);
-  }
   details.card summary { cursor: pointer; font-weight: 600; color: var(--color-primary); }
   details.card[open] summary { margin-bottom: 1rem; }
+
+  .page-head { display: flex; align-items: center; gap: 0.4rem; }
+  .info-toggle {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 1.3rem; height: 1.3rem; border-radius: 50%; border: none;
+    background: #eef1f5; color: var(--color-primary); font-size: 0.8rem; font-weight: 700;
+    cursor: pointer; user-select: none; padding: 0;
+  }
+  .info-popover { display: none; margin: 0.5rem 0 1rem; padding: 0.75rem 1rem; background: #f8fafc; border: 1px solid var(--color-border); border-radius: 6px; }
+  .info-popover.open { display: block; }
+  .info-popover p.info-message { margin: 0.3rem 0; }
+
+  #trend-table { border-collapse: separate; border-spacing: 0; }
+  #trend-table td.cat-name {
+    width: 168px; min-width: 168px; position: sticky; left: 0; background: #fff; z-index: 1;
+    border-right: 1px solid var(--color-border); white-space: normal; font-weight: 600;
+  }
+  #trend-table td.sub-label {
+    width: 60px; min-width: 60px; position: sticky; left: 168px; background: #fff; z-index: 1;
+    border-right: 1px solid var(--color-border); color: var(--text-muted, #898781); font-size: 0.78rem;
+  }
+  #trend-table th.corner-head {
+    width: 228px; min-width: 228px; position: sticky; left: 0; top: 0; background: #fff; z-index: 3;
+    border-right: 1px solid var(--color-border);
+  }
+  #trend-table th.th-fixed { border-bottom: 3px solid var(--color-primary); }
+  #trend-table th.th-live { border-bottom: 2px dashed var(--color-border); }
+  #trend-table tr.cat-group-b td:not(.cat-name):not(.sub-label) { background: #fafaf8; }
+  #trend-table tr.cat-group-b td.cat-name,
+  #trend-table tr.cat-group-b td.sub-label { background: #fafaf8; }
+  #trend-table tr.cat-first-row td { border-top: 2px solid var(--color-border); }
+  #trend-table td.diff-negative { color: #b3261e; }
   .viz-root {
     color-scheme: light;
     --surface-1: #fcfcfb;
@@ -88,24 +113,30 @@
   </div>
 </nav>
 
-<div class="page">
-  <h1>実績・予実比較</h1>
-  <p class="info-message">実績は基本的に<a href="/freee-import.html">freee実績取込</a>で自動反映されます。下部の「例外調整」は、freeeに載らない調整など<strong>例外的なケース専用</strong>の手動入力です（毎月使うものではありません）。</p>
-  <p class="info-message">「予測」は契約マスタから日々変わりうるライブ計算です。月初・月末など任意のタイミングで<strong>予算を確定</strong>すると、その月の予測が固定され、以後は契約マスタを編集しても過去の予実比較が変わらなくなります（確定操作は下部の「例外調整」内から行えます）。</p>
+<div class="page page-wide">
+  <div class="page-head">
+    <h1>実績・予実比較</h1>
+    <button type="button" class="info-toggle" id="page-info-toggle" aria-expanded="false" title="このページについて">i</button>
+  </div>
+  <div class="info-popover" id="page-info-popover">
+    <p class="info-message">実績は基本的に<a href="/freee-import.html">freee実績取込</a>で自動反映されます。下部の「例外調整」は、freeeに載らない調整など<strong>例外的なケース専用</strong>の手動入力です（毎月使うものではありません）。</p>
+    <p class="info-message">「予測」は契約マスタから日々変わりうるライブ計算です。月初・月末など任意のタイミングで<strong>予算を確定</strong>すると、その月の予測が固定され、以後は契約マスタを編集しても過去の予実比較が変わらなくなります（確定操作は下部の「例外調整」内から行えます）。</p>
+  </div>
 
   <div class="card chart-card">
     <h2>予実差異の推移</h2>
-    <p class="info-message">記録済みの実績がある月について、予測合計（確定済みの月は確定値、未確定の月は契約マスタの現在値）と実績合計の推移を表示します。</p>
+    <p class="info-message">記録済みの実績がある月について、予測合計（確定済みの月は確定値、未確定の月は契約マスタの現在値）・実績合計・その差異を表示します（単位は万円）。</p>
     <div class="chart-legend">
       <span><span class="swatch" style="background:var(--series-1)"></span>予測合計</span>
       <span><span class="swatch" style="background:var(--series-2)"></span>実績合計</span>
+      <span><span class="swatch" style="background:rgba(179,38,30,0.35)"></span>差異（実績－予測）</span>
     </div>
     <div class="chart-wrap viz-root" id="variance-chart-wrap"></div>
   </div>
 
   <div class="card">
     <h2>実績推移（予測併記）</h2>
-    <p class="info-message">記録済みの実績を月ごとに一覧表示します。契約マスタの予測期間より前の月（例: 契約開始前の過去実績）も含めた全期間の推移を確認できます。行見出しの「確定」「未確定」は、その月の予算が確定済みかどうかを表します。</p>
+    <p class="info-message">科目ごとに「実績」「予測」「差異」の3行で一覧表示します（単位は万円）。契約マスタの予測期間より前の月（例: 契約開始前の過去実績）も含めた全期間の推移を確認できます。月ヘッダーの🔒は予算確定済み、破線の月は未確定（契約マスタから自動計算中）を表します。</p>
     <div class="error-message" id="trend-error"></div>
     <div class="table-scroll">
       <table id="trend-table"></table>
@@ -144,6 +175,24 @@ const yen = (n) => {
 };
 const yenSigned = (n) => (n === null || n === undefined) ? '—' : (n >= 0 ? '+' : '') + yen(n);
 const pct = (n) => (n === null || n === undefined) ? '—' : (n * 100).toFixed(1) + '%';
+
+const manYen = (n, digits = 1) => {
+  if (n === null || n === undefined) return '—';
+  const v = n / 10000;
+  return (v < 0 ? '-' : '') + Math.abs(v).toLocaleString('ja-JP', { minimumFractionDigits: digits, maximumFractionDigits: digits }) + '万円';
+};
+const manYenSigned = (n) => (n === null || n === undefined) ? '—' : (n >= 0 ? '+' : '') + manYen(n);
+
+// 正式名称が判明したらここに category: '正式名称' を追加する（未設定の科目はそのまま短縮名を表示）
+const CATEGORY_LABELS = {};
+const categoryLabel = (c) => CATEGORY_LABELS[c] || c;
+
+document.getElementById('page-info-toggle').addEventListener('click', () => {
+  const popover = document.getElementById('page-info-popover');
+  const btn = document.getElementById('page-info-toggle');
+  const open = popover.classList.toggle('open');
+  btn.setAttribute('aria-expanded', String(open));
+});
 
 async function fetchJson(url, opts) {
   const res = await fetch(url, opts);
@@ -284,6 +333,7 @@ function renderVarianceChart(months, varianceRows) {
   }
   const forecastSeries = months.map((m) => forecastByMonth.get(m));
   const actualSeries = months.map((m) => actualByMonth.get(m));
+  const diffSeries = months.map((_, i) => actualSeries[i] - forecastSeries[i]);
 
   const width = Math.max(640, wrap.clientWidth || 640);
   const height = 300;
@@ -291,7 +341,7 @@ function renderVarianceChart(months, varianceRows) {
   const innerW = width - margin.left - margin.right;
   const innerH = height - margin.top - margin.bottom;
 
-  const allValues = forecastSeries.concat(actualSeries).concat([0]);
+  const allValues = forecastSeries.concat(actualSeries).concat(diffSeries).concat([0]);
   const min = Math.min(...allValues);
   const max = Math.max(...allValues);
   const pad = (max - min) * 0.1 || 1;
@@ -323,9 +373,18 @@ function renderVarianceChart(months, varianceRows) {
   const points1 = forecastSeries.map((v, i) => `<circle cx="${xAt(i)}" cy="${yAt(v)}" r="3" fill="var(--series-1)" />`).join('');
   const points2 = actualSeries.map((v, i) => `<circle cx="${xAt(i)}" cy="${yAt(v)}" r="3" fill="var(--series-2)" />`).join('');
 
+  const barWidth = Math.max(4, xStep * 0.5);
+  let diffBars = '';
+  diffSeries.forEach((d, i) => {
+    const y0 = yAt(0);
+    const y1 = yAt(d);
+    const top = Math.min(y0, y1);
+    const h = Math.max(1, Math.abs(y1 - y0));
+    const fill = d >= 0 ? 'rgba(47,122,92,0.28)' : 'rgba(179,38,30,0.28)';
+    diffBars += `<rect x="${xAt(i) - barWidth / 2}" y="${top}" width="${barWidth}" height="${h}" fill="${fill}" />`;
+  });
+
   const lastIdx = months.length - 1;
-  const endLabel1 = `<text x="${xAt(lastIdx) + 6}" y="${yAt(forecastSeries[lastIdx])}" font-size="11" fill="var(--series-1)" dominant-baseline="middle">${yen(forecastSeries[lastIdx])}</text>`;
-  const endLabel2 = `<text x="${xAt(lastIdx) + 6}" y="${yAt(actualSeries[lastIdx]) + 14}" font-size="11" fill="var(--series-2)" dominant-baseline="middle">${yen(actualSeries[lastIdx])}</text>`;
 
   let xLabels = '';
   months.forEach((m, i) => {
@@ -343,10 +402,10 @@ function renderVarianceChart(months, varianceRows) {
   wrap.innerHTML = `
     <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" style="max-width:100%">
       ${gridLines}${gridLabels}${zeroLine}
+      ${diffBars}
       <path d="${line1}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
       <path d="${line2}" fill="none" stroke="var(--series-2)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
       ${points1}${points2}
-      ${endLabel1}${endLabel2}
       ${xLabels}
       <g id="crosshair" style="display:none"><line x1="0" y1="${margin.top}" x2="0" y2="${margin.top + innerH}" stroke="var(--text-muted)" stroke-width="1" stroke-dasharray="3,3" /></g>
       ${hitAreas}
@@ -366,8 +425,8 @@ function renderVarianceChart(months, varianceRows) {
       const x = xAt(idx);
       crosshair.querySelector('line').setAttribute('x1', x);
       crosshair.querySelector('line').setAttribute('x2', x);
-      const diff = actualSeries[idx] - forecastSeries[idx];
-      tooltipEl.innerHTML = `<strong>${monthLabel(months[idx])}</strong><br/>予測合計: ${yen(forecastSeries[idx])}<br/>実績合計: ${yen(actualSeries[idx])}<br/>差異: ${yenSigned(diff)}`;
+      const diff = diffSeries[idx];
+      tooltipEl.innerHTML = `<strong>${monthLabel(months[idx])}</strong><br/>予測合計: ${manYen(forecastSeries[idx])}<br/>実績合計: ${manYen(actualSeries[idx])}<br/>差異: ${manYenSigned(diff)}`;
       const wrapRect = wrap.getBoundingClientRect();
       const left = Math.min(Math.max(x - 60, 0), wrapRect.width - 180);
       tooltipEl.style.left = left + 'px';
@@ -391,19 +450,42 @@ async function loadTrend() {
     const categoriesWithActuals = [...new Set(data.variance.filter((v) => v.actualAmount !== null).map((v) => v.category))].sort();
     const byKey = new Map(data.variance.map((v) => [`${v.yearMonth}|${v.category}`, v]));
 
-    const head = `<thead><tr><th>月</th>${categoriesWithActuals.map((c) => `<th class="num">${c}</th>`).join('')}</tr></thead>`;
+    const head = `<thead><tr>
+      <th class="corner-head" colspan="2">科目</th>
+      ${data.months.map((m) => {
+        const fixed = fixedSet.has(m);
+        return `<th class="num ${fixed ? 'th-fixed' : 'th-live'}" title="${fixed ? '予算確定済み' : '未確定（契約マスタから自動計算中）'}">${monthLabel(m)}${fixed ? ' 🔒' : ''}</th>`;
+      }).join('')}
+    </tr></thead>`;
 
-    const body = data.months.map((m) => {
-      const cells = categoriesWithActuals.map((category) => {
+    const SUB_ROWS = [
+      { kind: 'actual', label: '実績' },
+      { kind: 'forecast', label: '予測' },
+      { kind: 'variance', label: '差異' },
+    ];
+
+    const body = categoriesWithActuals.map((category, gi) => {
+      const groupClass = gi % 2 === 1 ? ' cat-group-b' : '';
+      const rowMax = Math.max(0, ...data.months.map((m) => {
         const v = byKey.get(`${m}|${category}`);
-        if (!v || v.actualAmount === null) return `<td class="num">—</td>`;
-        return `<td class="num ${varianceClass(v.variance)}">
-          <div>実績 ${yen(v.actualAmount)}</div>
-          <div class="cell-sub">予測 ${yen(v.forecastAmount)}（${yenSigned(v.variance)}）</div>
-        </td>`;
+        return v && v.actualAmount !== null ? Math.abs(v.variance) : 0;
+      }));
+
+      return SUB_ROWS.map(({ kind, label }, ri) => {
+        const cells = data.months.map((m) => {
+          const v = byKey.get(`${m}|${category}`);
+          if (!v || v.actualAmount === null) return `<td class="num">—</td>`;
+          if (kind === 'actual') return `<td class="num">${manYen(v.actualAmount)}</td>`;
+          if (kind === 'forecast') return `<td class="num">${manYen(v.forecastAmount)}</td>`;
+          const alpha = rowMax > 0 ? Math.min(1, Math.abs(v.variance) / rowMax) * 0.28 : 0;
+          const bg = v.variance < 0 ? `rgba(179,38,30,${alpha})` : `rgba(47,122,92,${alpha})`;
+          const cls = v.variance < 0 ? ' diff-negative' : '';
+          return `<td class="num${cls}" style="background:${bg}">${manYenSigned(v.variance)}</td>`;
+        }).join('');
+        const catCell = ri === 0 ? `<td class="cat-name" rowspan="3" title="${categoryLabel(category)}">${categoryLabel(category)}</td>` : '';
+        const rowClasses = (ri === 0 ? 'cat-first-row' : '') + groupClass;
+        return `<tr class="${rowClasses}">${catCell}<td class="sub-label">${label}</td>${cells}</tr>`;
       }).join('');
-      const badge = fixedSet.has(m) ? '<span class="fix-badge fix-badge-fixed">確定</span>' : '<span class="fix-badge fix-badge-live">未確定</span>';
-      return `<tr><td>${monthLabel(m)}${badge}</td>${cells}</tr>`;
     }).join('');
 
     document.getElementById('trend-table').innerHTML = head + `<tbody>${body}</tbody>`;
