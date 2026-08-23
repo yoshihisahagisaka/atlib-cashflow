@@ -33,6 +33,16 @@
   #trend-table tr.cat-group-b td.sub-label { background: #fafaf8; }
   #trend-table tr.cat-first-row td { border-top: 2px solid var(--color-border); }
   #trend-table td.diff-negative { color: #b3261e; }
+  #trend-table .reorder-btns { display: inline-flex; flex-direction: column; margin-right: 0.3rem; vertical-align: middle; }
+  #trend-table .reorder-btn {
+    display: block; border: none; background: none; cursor: pointer; padding: 0;
+    color: var(--text-muted, #898781); font-size: 0.6rem; line-height: 1;
+  }
+  #trend-table .reorder-btn:hover { color: var(--color-primary); }
+  #trend-table .reorder-btn:disabled { visibility: hidden; }
+  #trend-table tr.cat-total-row td { font-weight: 700; border-top: 2px solid var(--color-primary); background: #eef2f9; }
+  #trend-table tr.cat-total-row td.cat-name,
+  #trend-table tr.cat-total-row td.sub-label { background: #eef2f9; }
   .viz-root {
     color-scheme: light;
     --surface-1: #fcfcfb;
@@ -125,7 +135,7 @@
 
   <div class="card">
     <h2>実績推移（予測併記）</h2>
-    <p class="info-message">科目ごとに「実績」「予測」「差異」の3行で一覧表示します（単位は万円）。契約マスタの予測期間より前の月（例: 契約開始前の過去実績）も含めた全期間の推移を確認できます。月ヘッダーの🔒は予算確定済み、破線の月は未確定（契約マスタから自動計算中）を表します。</p>
+    <p class="info-message">科目ごとに「実績」「予測」「差異」の3行で一覧表示します（単位は万円）。契約マスタの予測期間より前の月（例: 契約開始前の過去実績）も含めた全期間の推移を確認できます。月ヘッダーの🔒は予算確定済み、破線の月は未確定（契約マスタから自動計算中）を表します。科目名の▲▼で行の並び順を入れ替えられます（この端末にのみ保存されます）。表の下部に収入計・支出計・収支計・翌月繰越（現金残高）を追加しています（現金残高は「設定」の開始残高を起点に、実績があればその値、無ければ予測で補って算出した参考値です）。</p>
     <div class="error-message" id="trend-error"></div>
     <div class="table-scroll">
       <table id="trend-table"></table>
@@ -424,61 +434,174 @@ function renderVarianceChart(months, varianceRows) {
   });
 }
 
+const SUB_ROWS = [
+  { kind: 'actual', label: '実績' },
+  { kind: 'forecast', label: '予測' },
+  { kind: 'variance', label: '差異' },
+];
+
+const CATEGORY_ORDER_KEY = 'atlib-cashflow-actuals-category-order';
+function loadCategoryOrder() {
+  try {
+    const raw = localStorage.getItem(CATEGORY_ORDER_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch (_e) {
+    return [];
+  }
+}
+function saveCategoryOrder(order) {
+  try { localStorage.setItem(CATEGORY_ORDER_KEY, JSON.stringify(order)); } catch (_e) {}
+}
+function applyCategoryOrder(categories) {
+  const saved = loadCategoryOrder();
+  const savedSet = new Set(saved);
+  const ordered = saved.filter((c) => categories.includes(c));
+  const rest = categories.filter((c) => !savedSet.has(c)).sort();
+  return [...ordered, ...rest];
+}
+
+function amountCell(value) {
+  return value === null || value === undefined ? `<td class="num">—</td>` : `<td class="num">${manYen(value)}</td>`;
+}
+function diffCell(diff, rowMax) {
+  if (diff === null || diff === undefined) return `<td class="num">—</td>`;
+  const alpha = rowMax > 0 ? Math.min(1, Math.abs(diff) / rowMax) * 0.28 : 0;
+  const bg = diff < 0 ? `rgba(179,38,30,${alpha})` : `rgba(47,122,92,${alpha})`;
+  const cls = diff < 0 ? ' diff-negative' : '';
+  return `<td class="num${cls}" style="background:${bg}">${manYenSigned(diff)}</td>`;
+}
+
+/** 行=科目(実績/予測/差異の3サブ行)ブロックを1つ描画する共通ヘルパー。
+ *  monthGetter(monthIndex) は {actual, forecast} を返す（actualがnullなら未記録扱い）。 */
+function statBlockRows(nameCellHtml, months, monthGetter, rowClasses) {
+  const rowMax = Math.max(0, ...months.map((_m, i) => {
+    const t = monthGetter(i);
+    return t.actual !== null && t.actual !== undefined ? Math.abs(t.actual - t.forecast) : 0;
+  }));
+  return SUB_ROWS.map(({ kind, label }, ri) => {
+    const cells = months.map((_m, i) => {
+      const t = monthGetter(i);
+      if (kind === 'actual') return amountCell(t.actual);
+      if (kind === 'forecast') return amountCell(t.forecast);
+      const diff = t.actual === null || t.actual === undefined ? null : t.actual - t.forecast;
+      return diffCell(diff, rowMax);
+    }).join('');
+    const catCell = ri === 0 ? nameCellHtml : '';
+    const cls = (ri === 0 ? 'cat-first-row ' : '') + rowClasses;
+    return `<tr class="${cls}">${catCell}<td class="sub-label">${label}</td>${cells}</tr>`;
+  }).join('');
+}
+
+let lastTrendData = null;
+
+function moveCategory(order, category, dir) {
+  const idx = order.indexOf(category);
+  const swapIdx = idx + dir;
+  if (idx === -1 || swapIdx < 0 || swapIdx >= order.length) return;
+  [order[idx], order[swapIdx]] = [order[swapIdx], order[idx]];
+  saveCategoryOrder(order);
+  renderTrendTable(lastTrendData);
+}
+
+function renderTrendTable(data) {
+  const errorEl = document.getElementById('trend-error');
+  if (data.months.length === 0) {
+    document.getElementById('trend-table').innerHTML = '<tr><td>記録済みの実績がまだありません</td></tr>';
+    renderVarianceChart([], []);
+    return;
+  }
+
+  const fixedSet = new Set(data.fixedMonths);
+  const rawCategories = [...new Set(data.variance.filter((v) => v.actualAmount !== null).map((v) => v.category))];
+  const categoriesWithActuals = applyCategoryOrder(rawCategories);
+  const byKey = new Map(data.variance.map((v) => [`${v.yearMonth}|${v.category}`, v]));
+
+  const head = `<thead><tr>
+    <th class="corner-head" colspan="2">科目</th>
+    ${data.months.map((m) => {
+      const fixed = fixedSet.has(m);
+      return `<th class="num ${fixed ? 'th-fixed' : 'th-live'}" title="${fixed ? '予算確定済み' : '未確定（契約マスタから自動計算中）'}">${monthLabel(m)}${fixed ? ' 🔒' : ''}</th>`;
+    }).join('')}
+  </tr></thead>`;
+
+  const body = categoriesWithActuals.map((category, gi) => {
+    const groupClass = gi % 2 === 1 ? ' cat-group-b' : '';
+    const rowMax = Math.max(0, ...data.months.map((m) => {
+      const v = byKey.get(`${m}|${category}`);
+      return v && v.actualAmount !== null ? Math.abs(v.variance) : 0;
+    }));
+
+    return SUB_ROWS.map(({ kind, label }, ri) => {
+      const cells = data.months.map((m) => {
+        const v = byKey.get(`${m}|${category}`);
+        if (!v || v.actualAmount === null) return `<td class="num">—</td>`;
+        if (kind === 'actual') return `<td class="num">${manYen(v.actualAmount)}</td>`;
+        if (kind === 'forecast') return `<td class="num">${manYen(v.forecastAmount)}</td>`;
+        return diffCell(v.variance, rowMax);
+      }).join('');
+      let catCell = '';
+      if (ri === 0) {
+        const reorderBtns = `<span class="reorder-btns">
+          <button type="button" class="reorder-btn" data-move-up="${category}" ${gi === 0 ? 'disabled' : ''} title="上へ">▲</button>
+          <button type="button" class="reorder-btn" data-move-down="${category}" ${gi === categoriesWithActuals.length - 1 ? 'disabled' : ''} title="下へ">▼</button>
+        </span>`;
+        catCell = `<td class="cat-name" rowspan="3" title="${categoryLabel(category)}">${reorderBtns}${categoryLabel(category)}</td>`;
+      }
+      const rowClasses = (ri === 0 ? 'cat-first-row' : '') + groupClass;
+      return `<tr class="${rowClasses}">${catCell}<td class="sub-label">${label}</td>${cells}</tr>`;
+    }).join('');
+  }).join('');
+
+  // 収入計・支出計・収支計（各月、実績は「実績があればその値、無ければ予測で補完」した値。予測は純粋な契約マスタ予測）
+  const monthTotals = data.months.map((m) => {
+    let incomeActual = 0, expenseActual = 0, incomeForecast = 0, expenseForecast = 0, anyRecorded = false;
+    for (const category of categoriesWithActuals) {
+      const v = byKey.get(`${m}|${category}`);
+      if (!v) continue;
+      const blended = v.actualAmount !== null ? v.actualAmount : v.forecastAmount;
+      if (v.actualAmount !== null) anyRecorded = true;
+      if (blended >= 0) incomeActual += blended; else expenseActual += blended;
+      if (v.forecastAmount >= 0) incomeForecast += v.forecastAmount; else expenseForecast += v.forecastAmount;
+    }
+    return {
+      income: { actual: anyRecorded ? incomeActual : null, forecast: incomeForecast },
+      expense: { actual: anyRecorded ? expenseActual : null, forecast: expenseForecast },
+    };
+  });
+
+  const summaryRows =
+    statBlockRows('<td class="cat-name" rowspan="3">収入計</td>', data.months, (i) => monthTotals[i].income, 'cat-total-row') +
+    statBlockRows('<td class="cat-name" rowspan="3">支出計</td>', data.months, (i) => monthTotals[i].expense, 'cat-total-row') +
+    statBlockRows('<td class="cat-name" rowspan="3">収支計</td>', data.months, (i) => {
+      const t = monthTotals[i];
+      const actual = t.income.actual === null ? null : t.income.actual + t.expense.actual;
+      return { actual, forecast: t.income.forecast + t.expense.forecast };
+    }, 'cat-total-row');
+
+  const rb = data.runningBalance || [];
+  const balanceRows = rb.length === data.months.length
+    ? statBlockRows('<td class="cat-name" rowspan="3">翌月繰越（現金残高）</td>', data.months, (i) => ({ actual: rb[i].actualBalance, forecast: rb[i].forecastBalance }), 'cat-total-row')
+    : '';
+
+  document.getElementById('trend-table').innerHTML = head + `<tbody>${body}${summaryRows}${balanceRows}</tbody>`;
+
+  document.querySelectorAll('#trend-table [data-move-up]').forEach((btn) => {
+    btn.addEventListener('click', () => moveCategory(categoriesWithActuals, btn.dataset.moveUp, -1));
+  });
+  document.querySelectorAll('#trend-table [data-move-down]').forEach((btn) => {
+    btn.addEventListener('click', () => moveCategory(categoriesWithActuals, btn.dataset.moveDown, 1));
+  });
+
+  renderVarianceChart(data.months, data.variance);
+}
+
 async function loadTrend() {
   const errorEl = document.getElementById('trend-error');
   errorEl.textContent = '';
   try {
     const data = await fetchJson('/api/actuals/variance-trend');
-    if (data.months.length === 0) {
-      document.getElementById('trend-table').innerHTML = '<tr><td>記録済みの実績がまだありません</td></tr>';
-      renderVarianceChart([], []);
-      return;
-    }
-
-    const fixedSet = new Set(data.fixedMonths);
-    const categoriesWithActuals = [...new Set(data.variance.filter((v) => v.actualAmount !== null).map((v) => v.category))].sort();
-    const byKey = new Map(data.variance.map((v) => [`${v.yearMonth}|${v.category}`, v]));
-
-    const head = `<thead><tr>
-      <th class="corner-head" colspan="2">科目</th>
-      ${data.months.map((m) => {
-        const fixed = fixedSet.has(m);
-        return `<th class="num ${fixed ? 'th-fixed' : 'th-live'}" title="${fixed ? '予算確定済み' : '未確定（契約マスタから自動計算中）'}">${monthLabel(m)}${fixed ? ' 🔒' : ''}</th>`;
-      }).join('')}
-    </tr></thead>`;
-
-    const SUB_ROWS = [
-      { kind: 'actual', label: '実績' },
-      { kind: 'forecast', label: '予測' },
-      { kind: 'variance', label: '差異' },
-    ];
-
-    const body = categoriesWithActuals.map((category, gi) => {
-      const groupClass = gi % 2 === 1 ? ' cat-group-b' : '';
-      const rowMax = Math.max(0, ...data.months.map((m) => {
-        const v = byKey.get(`${m}|${category}`);
-        return v && v.actualAmount !== null ? Math.abs(v.variance) : 0;
-      }));
-
-      return SUB_ROWS.map(({ kind, label }, ri) => {
-        const cells = data.months.map((m) => {
-          const v = byKey.get(`${m}|${category}`);
-          if (!v || v.actualAmount === null) return `<td class="num">—</td>`;
-          if (kind === 'actual') return `<td class="num">${manYen(v.actualAmount)}</td>`;
-          if (kind === 'forecast') return `<td class="num">${manYen(v.forecastAmount)}</td>`;
-          const alpha = rowMax > 0 ? Math.min(1, Math.abs(v.variance) / rowMax) * 0.28 : 0;
-          const bg = v.variance < 0 ? `rgba(179,38,30,${alpha})` : `rgba(47,122,92,${alpha})`;
-          const cls = v.variance < 0 ? ' diff-negative' : '';
-          return `<td class="num${cls}" style="background:${bg}">${manYenSigned(v.variance)}</td>`;
-        }).join('');
-        const catCell = ri === 0 ? `<td class="cat-name" rowspan="3" title="${categoryLabel(category)}">${categoryLabel(category)}</td>` : '';
-        const rowClasses = (ri === 0 ? 'cat-first-row' : '') + groupClass;
-        return `<tr class="${rowClasses}">${catCell}<td class="sub-label">${label}</td>${cells}</tr>`;
-      }).join('');
-    }).join('');
-
-    document.getElementById('trend-table').innerHTML = head + `<tbody>${body}</tbody>`;
-    renderVarianceChart(data.months, data.variance);
+    lastTrendData = data;
+    renderTrendTable(data);
   } catch (err) {
     errorEl.textContent = err.message;
   }

@@ -1,6 +1,7 @@
 import type { ActualAmount, CategoryMonthlyTotals, Contract } from './cashflowContract';
-import { computeCategoryTotals } from './cashflowContract';
+import { computeCategoryTotals, mergeActualsIntoTotals } from './cashflowContract';
 import type { YearMonth } from '../lib/monthUtils';
+import { addMonths, compareYearMonth } from '../lib/monthUtils';
 
 export type { ActualAmount };
 
@@ -74,4 +75,58 @@ export function computeVariance(
     }
   }
   return results;
+}
+
+export interface RunningBalancePoint {
+  yearMonth: YearMonth;
+  balance: number; // その月末時点の残高（＝翌月繰越額）。実績が記録されている科目は実績、それ以外は予測（確定済みならスナップショット）で算出。
+}
+
+/**
+ * forecast_settings.opening_balance（openingBalanceAsOfの月末時点の残高）を起点に、
+ * trendMonthsに含まれる各月の月末残高を前後にロールして再構成する。
+ * 予測ウィンドウ（forecast.ts）は起点より未来方向にしか展開できないが、実績・予実比較の
+ * 推移表は起点より過去の月（例: 契約開始前の実績）も含みうるため、双方向にロールする。
+ */
+export function computeRunningBalance(
+  contracts: Contract[],
+  snapshots: BudgetSnapshotAmount[],
+  actuals: ActualAmount[],
+  trendMonths: YearMonth[],
+  settings: { openingBalance: number; openingBalanceAsOf: YearMonth } | null,
+): RunningBalancePoint[] {
+  if (!settings || trendMonths.length === 0) return [];
+  const anchor = settings.openingBalanceAsOf;
+
+  const rangeStart = compareYearMonth(trendMonths[0]!, anchor) < 0 ? trendMonths[0]! : addMonths(anchor, 1);
+  const rangeEnd =
+    compareYearMonth(trendMonths[trendMonths.length - 1]!, anchor) > 0
+      ? trendMonths[trendMonths.length - 1]!
+      : anchor;
+
+  const fullRange: YearMonth[] = [];
+  for (let m = rangeStart; compareYearMonth(m, rangeEnd) <= 0; m = addMonths(m, 1)) {
+    fullRange.push(m);
+  }
+
+  const { totals: forecastTotals } = resolveForecastTotals(contracts, snapshots, fullRange);
+  const { merged } = mergeActualsIntoTotals(forecastTotals, actuals);
+  const netFlow = (month: YearMonth): number =>
+    Object.keys(merged).reduce((acc, category) => acc + (merged[category]?.[month] ?? 0), 0);
+
+  const balances = new Map<YearMonth, number>();
+  balances.set(anchor, settings.openingBalance);
+
+  for (let m = anchor; compareYearMonth(m, rangeEnd) < 0; ) {
+    const next = addMonths(m, 1);
+    balances.set(next, balances.get(m)! + netFlow(next));
+    m = next;
+  }
+  for (let m = anchor; compareYearMonth(m, rangeStart) > 0; ) {
+    const prev = addMonths(m, -1);
+    balances.set(prev, balances.get(m)! - netFlow(m));
+    m = prev;
+  }
+
+  return trendMonths.map((ym) => ({ yearMonth: ym, balance: balances.get(ym) ?? NaN }));
 }

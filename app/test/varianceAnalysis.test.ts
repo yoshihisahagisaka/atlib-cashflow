@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeVariance, resolveForecastTotals } from '../src/domain/varianceAnalysis';
+import { computeRunningBalance, computeVariance, resolveForecastTotals } from '../src/domain/varianceAnalysis';
 import type { CategoryMonthlyTotals, Contract } from '../src/domain/cashflowContract';
 
 function makeContract(overrides: Partial<Contract>): Contract {
@@ -95,5 +95,40 @@ describe('resolveForecastTotals', () => {
     expect(fixedMonths).toEqual(new Set(['2026-08']));
     expect(totals['給与']?.['2026-08']).toBe(-500_000); // 確定済み: スナップショット値
     expect(totals['給与']?.['2026-09']).toBe(-800_000); // 未確定: ライブ計算値
+  });
+});
+
+describe('computeRunningBalance', () => {
+  it('returns [] when forecast settings are not configured', () => {
+    const result = computeRunningBalance([], [], [], ['2026-01'], null);
+    expect(result).toEqual([]);
+  });
+
+  it('rolls backward from the anchor month when trendMonths precede it (実績・予実比較の推移表が起点より過去の月を含むケース)', () => {
+    const actuals = [
+      { yearMonth: '2026-02', category: 'A', amount: 100 },
+      { yearMonth: '2026-03', category: 'A', amount: 50 },
+    ];
+    const settings = { openingBalance: 1000, openingBalanceAsOf: '2026-03' };
+
+    const result = computeRunningBalance([], [], actuals, ['2026-01', '2026-02', '2026-03'], settings);
+
+    expect(result).toEqual([
+      { yearMonth: '2026-01', balance: 850 }, // 950 - 100（2月分の実績を差し引いて遡る）
+      { yearMonth: '2026-02', balance: 950 }, // 1000 - 50（3月分の実績を差し引いて遡る）
+      { yearMonth: '2026-03', balance: 1000 }, // アンカー月そのもの
+    ]);
+  });
+
+  it('rolls forward from the anchor month when trendMonths follow it', () => {
+    const actuals = [{ yearMonth: '2026-02', category: 'A', amount: -30 }];
+    const settings = { openingBalance: 500, openingBalanceAsOf: '2026-01' };
+
+    const result = computeRunningBalance([], [], actuals, ['2026-02', '2026-03'], settings);
+
+    expect(result).toEqual([
+      { yearMonth: '2026-02', balance: 470 }, // 500 + (-30)
+      { yearMonth: '2026-03', balance: 470 }, // 実績・契約とも無いため増減なし
+    ]);
   });
 });

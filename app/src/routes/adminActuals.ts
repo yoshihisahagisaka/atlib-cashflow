@@ -3,8 +3,10 @@ import { z } from 'zod';
 import type { ActualsRepo } from '../services/actualsRepo';
 import type { ContractRepo } from '../services/contractRepo';
 import type { BudgetSnapshotRepo } from '../services/budgetSnapshotRepo';
+import type { ForecastSettingsRepo } from '../services/forecastSettingsRepo';
 import { computeCategoryTotals } from '../domain/cashflowContract';
-import { computeVariance, resolveForecastTotals } from '../domain/varianceAnalysis';
+import { computeRunningBalance, computeVariance, resolveForecastTotals } from '../domain/varianceAnalysis';
+import { addMonths, compareYearMonth, type YearMonth } from '../lib/monthUtils';
 
 const yearMonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'YYYY-MM形式で指定してください');
 
@@ -20,6 +22,7 @@ export function createAdminActualsRouter(
   actualsRepo: ActualsRepo,
   contractRepo: ContractRepo,
   budgetSnapshotRepo: BudgetSnapshotRepo,
+  forecastSettingsRepo: ForecastSettingsRepo,
 ): Router {
   const router = Router();
 
@@ -93,7 +96,26 @@ export function createAdminActualsRouter(
     const { totals: categoryTotals, fixedMonths } = resolveForecastTotals(contracts, snapshots, months);
     const actuals = allActuals.map((a) => ({ yearMonth: a.yearMonth, category: a.category, amount: a.amount }));
     const variance = computeVariance(categoryTotals, actuals, months);
-    res.json({ months, fixedMonths: [...fixedMonths], variance });
+
+    const settings = forecastSettingsRepo.get();
+    let runningBalance: { yearMonth: YearMonth; actualBalance: number; forecastBalance: number }[] = [];
+    if (settings && months.length > 0) {
+      const anchor = settings.openingBalanceAsOf as YearMonth;
+      const rangeStart = compareYearMonth(months[0]!, anchor) < 0 ? months[0]! : addMonths(anchor, 1);
+      const rangeEnd = compareYearMonth(months[months.length - 1]!, anchor) > 0 ? months[months.length - 1]! : anchor;
+      const balanceRange: YearMonth[] = [];
+      for (let m = rangeStart; compareYearMonth(m, rangeEnd) <= 0; m = addMonths(m, 1)) balanceRange.push(m);
+      const balanceSnapshots = budgetSnapshotRepo.listForMonths(balanceRange);
+      const actualBalances = computeRunningBalance(contracts, balanceSnapshots, actuals, months, settings);
+      const forecastBalances = computeRunningBalance(contracts, balanceSnapshots, [], months, settings);
+      runningBalance = actualBalances.map((a, i) => ({
+        yearMonth: a.yearMonth,
+        actualBalance: a.balance,
+        forecastBalance: forecastBalances[i]!.balance,
+      }));
+    }
+
+    res.json({ months, fixedMonths: [...fixedMonths], variance, runningBalance });
   });
 
   router.get('/budget-fix/:month', (req, res) => {

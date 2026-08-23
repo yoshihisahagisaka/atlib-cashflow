@@ -100,7 +100,7 @@ function main(): void {
   // （逆順だとadminActualsRouter側の/:month/:categoryパターンに'freee/...'が誤って
   // フォールスルーする余地を作ってしまうため、明示的に安全な順序にする）。
   app.use('/api/actuals/freee', ...adminGate, createAdminFreeeImportRouter(freeeCategoryMappingRepo, actualsRepo));
-  app.use('/api/actuals', ...adminGate, createAdminActualsRouter(actualsRepo, contractRepo, budgetSnapshotRepo));
+  app.use('/api/actuals', ...adminGate, createAdminActualsRouter(actualsRepo, contractRepo, budgetSnapshotRepo, forecastSettingsRepo));
   app.use('/api/export/excel', ...adminGate, createExportExcelRouter(contractRepo, forecastSettingsRepo, actualsRepo));
   app.use('/api/export/pdf', ...adminGate, createExportPdfRouter(`http://127.0.0.1:${config.port}`));
   app.use('/api/strac', ...adminGate, createStracRouter(contractRepo, actualsRepo, categoryCostTypeRepo));
