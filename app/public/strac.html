@@ -151,7 +151,7 @@
 
   <div class="card">
     <h2>変動費/固定費 分類設定</h2>
-    <p class="info-message">科目ごとに変動費・固定費の分類を切り替えられます（デフォルト: 外注のみ変動費）。変更すると保存後にSTRAC図が再計算されます。</p>
+    <p class="info-message">科目ごとに変動費・固定費の分類を切り替えられます（デフォルト: 外注・外注-ランニング・外注-スポット・仕入高・荷造運賃のみ変動費、それ以外は固定費）。変更すると保存後にSTRAC図が再計算されます。</p>
     <div class="table-scroll">
       <table class="cost-type-table">
         <thead><tr><th>科目</th><th>分類</th><th>操作</th></tr></thead>
@@ -169,6 +169,10 @@
 </div>
 
 <script>
+// cashflowContract.tsのPAYROLL_CATEGORIESと同じ一覧（レガシーの「給与」と分割後の各科目、
+// どちらが使われていても「人件費」内訳に集計されるようにするため）。
+const PAYROLL_CATEGORIES = ['給与', '給料手当', '役員報酬', '賞与', '役員賞与'];
+
 const yen = (n) => {
   if (n === null || n === undefined) return '—';
   return (n < 0 ? '-' : '') + new Intl.NumberFormat('ja-JP').format(Math.abs(Math.round(n))) + '円';
@@ -235,7 +239,11 @@ function renderStracChart(summary) {
   const fixedCost = Math.max(summary.fixedCost, 0);
   const operatingProfit = summary.operatingProfit;
   const revenueScale = Math.max(revenue, 1);
-  const personnelCost = summary.lines.find((l) => l.category === '給与' && l.costType === 'fixed')?.amount ?? 0;
+  // 中分類がFreee勘定科目と1対1になった際、レガシーの「給与」と分割後の各科目のどちらが
+  // 使われていても「人件費」内訳に集計されるようにする（cashflowContract.tsのPAYROLL_CATEGORIESと同じ一覧）。
+  const personnelCost = summary.lines
+    .filter((l) => PAYROLL_CATEGORIES.includes(l.category) && l.costType === 'fixed')
+    .reduce((acc, l) => acc + l.amount, 0);
   const otherFixedCost = Math.max(fixedCost - personnelCost, 0);
 
   const varH = innerH * Math.min(variableCost / revenueScale, 1);

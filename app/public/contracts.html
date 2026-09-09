@@ -11,6 +11,8 @@
   th[data-sort]:hover { color: var(--color-text); }
   th[data-sort] .sort-indicator { display: inline-block; width: 1em; opacity: 0.5; }
   th[data-sort].sort-active .sort-indicator { opacity: 1; }
+  .filter-range { display: flex; gap: 0.4rem; align-items: center; }
+  .filter-range input { width: 100%; }
 </style>
 </head>
 <body>
@@ -36,14 +38,13 @@
   </div>
 </nav>
 
-<div class="page">
+<div class="page page-wide">
   <h1>契約マスタ</h1>
   <p class="info-message">★ 入出金の唯一の情報源｜1行=1契約｜ここを編集すると月次資金繰り表・ダッシュボードが自動更新されます。実績に合わせて随時更新して構いません。更新し忘れがないかは<a href="/contract-suggestions.html">契約マスタ提案</a>で毎月チェックできます。</p>
 
   <div class="card">
-    <h2 id="form-title">新規契約を追加</h2>
+    <h2>新規契約を追加</h2>
     <form id="contract-form">
-      <input type="hidden" id="f-id" />
       <div class="form-grid">
         <div class="form-row">
           <label for="f-major">大分類</label>
@@ -104,31 +105,88 @@
       <div class="error-message" id="form-error"></div>
       <div class="actions">
         <button type="submit" class="btn" id="submit-btn">追加</button>
-        <button type="button" class="btn btn-secondary" id="cancel-edit-btn" style="display:none">編集をキャンセル</button>
       </div>
     </form>
   </div>
 
   <div class="card">
-    <h2>契約一覧</h2>
-    <div class="form-row" style="max-width:240px">
-      <label for="filter-status">ステータスで絞り込み</label>
-      <select id="filter-status">
-        <option value="">すべて</option>
-        <option value="稼働中">稼働中</option>
-        <option value="予定">予定</option>
-        <option value="終了予定">終了予定</option>
-        <option value="停止">停止</option>
-      </select>
+    <div class="page-head" style="justify-content:space-between">
+      <h2 style="margin:0">契約一覧</h2>
+      <button type="button" class="btn btn-secondary btn-small" id="edit-mode-toggle">編集モード: OFF</button>
     </div>
+
+    <h3 style="font-size:0.85rem;color:var(--color-muted);margin:1rem 0 0.5rem">絞り込み（すべてAND条件）</h3>
+    <div class="form-grid">
+      <div class="form-row">
+        <label for="filter-major">大分類</label>
+        <select id="filter-major">
+          <option value="">すべて</option>
+          <option value="入金">入金</option>
+          <option value="出金">出金</option>
+          <option value="財務">財務（借入返済等）</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label for="filter-category">中分類（部分一致）</label>
+        <input type="text" id="filter-category" list="category-options" placeholder="例: 売上" />
+      </div>
+      <div class="form-row">
+        <label for="filter-counterparty">取引先（部分一致）</label>
+        <input type="text" id="filter-counterparty" placeholder="例: 株式会社" />
+      </div>
+      <div class="form-row">
+        <label for="filter-frequency">頻度</label>
+        <select id="filter-frequency">
+          <option value="">すべて</option>
+          <option value="月次">月次</option>
+          <option value="単発">単発</option>
+          <option value="四半期">四半期</option>
+          <option value="年次">年次</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label for="filter-status">ステータス</label>
+        <select id="filter-status">
+          <option value="">すべて</option>
+          <option value="稼働中">稼働中</option>
+          <option value="予定">予定</option>
+          <option value="終了予定">終了予定</option>
+          <option value="停止">停止</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>金額（円・範囲）</label>
+        <div class="filter-range">
+          <input type="number" id="filter-amount-min" placeholder="以上" />
+          <span>〜</span>
+          <input type="number" id="filter-amount-max" placeholder="以下" />
+        </div>
+      </div>
+      <div class="form-row">
+        <label>開始月（範囲）</label>
+        <div class="filter-range">
+          <input type="month" id="filter-start-from" />
+          <span>〜</span>
+          <input type="month" id="filter-start-to" />
+        </div>
+      </div>
+      <div class="form-row">
+        <label>終了月（範囲）</label>
+        <div class="filter-range">
+          <input type="month" id="filter-end-from" />
+          <span>〜</span>
+          <input type="month" id="filter-end-to" />
+        </div>
+      </div>
+    </div>
+    <div class="actions" style="margin-bottom:1rem">
+      <button type="button" class="btn btn-secondary btn-small" id="clear-filters-btn">フィルタをクリア</button>
+    </div>
+
+    <div class="error-message" id="list-error"></div>
     <div class="table-scroll">
       <table>
-        <thead>
-          <tr id="contract-header-row">
-            <th data-sort="majorCategory">大分類</th><th data-sort="category">中分類</th><th data-sort="counterparty">取引先/項目名</th><th class="num" data-sort="amount">金額</th>
-            <th data-sort="frequency">頻度</th><th data-sort="startMonth">開始月</th><th data-sort="endMonth">終了月</th><th data-sort="status">ステータス</th><th>操作</th>
-          </tr>
-        </thead>
+        <thead><tr id="contract-header-row"></tr></thead>
         <tbody id="contract-rows"></tbody>
       </table>
     </div>
@@ -137,6 +195,10 @@
 
 <script>
 const yen = (n) => new Intl.NumberFormat('ja-JP').format(n) + '円';
+
+function escAttr(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
 
 async function fetchJson(url, opts) {
   const res = await fetch(url, opts);
@@ -149,41 +211,14 @@ async function fetchJson(url, opts) {
   return res.json();
 }
 
-let editingId = null;
-
-function resetForm() {
-  editingId = null;
-  document.getElementById('contract-form').reset();
-  document.getElementById('f-id').value = '';
-  document.getElementById('form-title').textContent = '新規契約を追加';
-  document.getElementById('submit-btn').textContent = '追加';
-  document.getElementById('cancel-edit-btn').style.display = 'none';
-  document.getElementById('form-error').textContent = '';
-}
-
-function fillForm(item) {
-  editingId = item.id;
-  document.getElementById('f-id').value = item.id;
-  document.getElementById('f-major').value = item.majorCategory;
-  document.getElementById('f-category').value = item.category;
-  document.getElementById('f-counterparty').value = item.counterparty;
-  document.getElementById('f-amount').value = item.amount;
-  document.getElementById('f-frequency').value = item.frequency;
-  document.getElementById('f-payday').value = item.payDayText || '';
-  document.getElementById('f-start').value = item.startMonth;
-  document.getElementById('f-end').value = item.endMonth || '';
-  document.getElementById('f-status').value = item.status;
-  document.getElementById('f-note').value = item.note || '';
-  document.getElementById('form-title').textContent = `契約を編集（No.${item.id}）`;
-  document.getElementById('submit-btn').textContent = '更新';
-  document.getElementById('cancel-edit-btn').style.display = 'inline-block';
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-
 function statusBadgeClass(status) {
   if (status === '稼働中') return 'badge-enabled';
   if (status === '停止') return 'badge-disabled';
   return 'badge';
+}
+
+function listError(msg) {
+  document.getElementById('list-error').textContent = msg || '';
 }
 
 async function loadCategories() {
@@ -200,6 +235,7 @@ async function loadCategories() {
 }
 
 let currentItems = [];
+let editMode = false;
 let sortState = { field: null, dir: 1 }; // fieldがnullの間はAPIから返る順序（sort_order, id）のまま
 
 function compareValues(a, b, field) {
@@ -212,9 +248,40 @@ function compareValues(a, b, field) {
   return String(a[field]).localeCompare(String(b[field]), 'ja');
 }
 
-function sortedItems() {
-  if (!sortState.field) return [...currentItems];
-  return [...currentItems].sort((a, b) => compareValues(a, b, sortState.field) * sortState.dir);
+// フィルタは全項目クライアント側でAND評価する（一覧は全件取得済みのため）。
+function applyFilters(items) {
+  const major = document.getElementById('filter-major').value;
+  const categoryQ = document.getElementById('filter-category').value.trim().toLowerCase();
+  const counterpartyQ = document.getElementById('filter-counterparty').value.trim().toLowerCase();
+  const frequency = document.getElementById('filter-frequency').value;
+  const status = document.getElementById('filter-status').value;
+  const amountMin = document.getElementById('filter-amount-min').value;
+  const amountMax = document.getElementById('filter-amount-max').value;
+  const startFrom = document.getElementById('filter-start-from').value;
+  const startTo = document.getElementById('filter-start-to').value;
+  const endFrom = document.getElementById('filter-end-from').value;
+  const endTo = document.getElementById('filter-end-to').value;
+
+  return items.filter((item) => {
+    if (major && item.majorCategory !== major) return false;
+    if (categoryQ && !item.category.toLowerCase().includes(categoryQ)) return false;
+    if (counterpartyQ && !item.counterparty.toLowerCase().includes(counterpartyQ)) return false;
+    if (frequency && item.frequency !== frequency) return false;
+    if (status && item.status !== status) return false;
+    if (amountMin !== '' && item.amount < Number(amountMin)) return false;
+    if (amountMax !== '' && item.amount > Number(amountMax)) return false;
+    if (startFrom && item.startMonth < startFrom) return false;
+    if (startTo && item.startMonth > startTo) return false;
+    if (endFrom && (!item.endMonth || item.endMonth < endFrom)) return false;
+    if (endTo && (!item.endMonth || item.endMonth > endTo)) return false;
+    return true;
+  });
+}
+
+function visibleItems() {
+  const filtered = applyFilters(currentItems);
+  if (!sortState.field) return filtered;
+  return [...filtered].sort((a, b) => compareValues(a, b, sortState.field) * sortState.dir);
 }
 
 function updateSortIndicators() {
@@ -230,9 +297,69 @@ function updateSortIndicators() {
   });
 }
 
-function renderRows() {
-  const tbody = document.getElementById('contract-rows');
-  tbody.innerHTML = sortedItems().map((item) => `
+const VIEW_HEADER = [
+  { label: '大分類', sort: 'majorCategory' },
+  { label: '中分類', sort: 'category' },
+  { label: '取引先/項目名', sort: 'counterparty' },
+  { label: '金額', sort: 'amount', num: true },
+  { label: '頻度', sort: 'frequency' },
+  { label: '開始月', sort: 'startMonth' },
+  { label: '終了月', sort: 'endMonth' },
+  { label: 'ステータス', sort: 'status' },
+];
+const EDIT_HEADER = [
+  { label: '大分類', sort: 'majorCategory' },
+  { label: '中分類', sort: 'category' },
+  { label: '取引先/項目名', sort: 'counterparty' },
+  { label: '金額', sort: 'amount', num: true },
+  { label: '頻度', sort: 'frequency' },
+  { label: '支払日表示' },
+  { label: '開始月', sort: 'startMonth' },
+  { label: '終了月', sort: 'endMonth' },
+  { label: 'ステータス', sort: 'status' },
+  { label: '備考' },
+  { label: '操作' },
+];
+
+function renderHeader() {
+  const cols = editMode ? EDIT_HEADER : VIEW_HEADER;
+  const headerRow = document.getElementById('contract-header-row');
+  headerRow.innerHTML = cols.map((c) => {
+    const cls = c.num ? ' class="num"' : '';
+    if (!c.sort) return `<th${cls}>${c.label}</th>`;
+    return `<th${cls} data-sort="${c.sort}">${c.label} <span class="sort-indicator">▲</span></th>`;
+  }).join('');
+  headerRow.querySelectorAll('th[data-sort]').forEach((th) => {
+    th.addEventListener('click', () => {
+      if (sortState.field === th.dataset.sort) {
+        sortState.dir *= -1;
+      } else {
+        sortState = { field: th.dataset.sort, dir: 1 };
+      }
+      render();
+    });
+  });
+  updateSortIndicators();
+}
+
+function majorSelectHtml(selected) {
+  return `<select class="f-major">
+    <option value="入金" ${selected === '入金' ? 'selected' : ''}>入金</option>
+    <option value="出金" ${selected === '出金' ? 'selected' : ''}>出金</option>
+    <option value="財務" ${selected === '財務' ? 'selected' : ''}>財務（借入返済等）</option>
+  </select>`;
+}
+function frequencySelectHtml(selected) {
+  return `<select class="f-frequency">${['月次', '単発', '四半期', '年次']
+    .map((v) => `<option value="${v}" ${v === selected ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
+}
+function statusSelectHtml(selected) {
+  return `<select class="f-status">${['稼働中', '予定', '終了予定', '停止']
+    .map((v) => `<option value="${v}" ${v === selected ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
+}
+
+function viewRowHtml(item) {
+  return `
     <tr>
       <td>${item.majorCategory}</td>
       <td>${item.category}</td>
@@ -242,52 +369,132 @@ function renderRows() {
       <td>${item.startMonth}</td>
       <td>${item.endMonth || '—'}</td>
       <td><span class="badge ${statusBadgeClass(item.status)}">${item.status}</span></td>
+    </tr>
+  `;
+}
+
+function editRowHtml(item) {
+  return `
+    <tr data-id="${item.id}">
+      <td>${majorSelectHtml(item.majorCategory)}</td>
+      <td><input type="text" class="f-category" list="category-options" value="${escAttr(item.category)}" style="width:140px" /></td>
+      <td><input type="text" class="f-counterparty" value="${escAttr(item.counterparty)}" style="width:140px" /></td>
+      <td><input type="number" class="f-amount" min="0" step="1" value="${item.amount}" style="width:110px" /></td>
+      <td>${frequencySelectHtml(item.frequency)}</td>
+      <td><input type="text" class="f-payday" value="${escAttr(item.payDayText || '')}" style="width:90px" /></td>
+      <td><input type="month" class="f-start" value="${item.startMonth}" /></td>
+      <td><input type="month" class="f-end" value="${item.endMonth || ''}" /></td>
+      <td>${statusSelectHtml(item.status)}</td>
+      <td><input type="text" class="f-note" value="${escAttr(item.note || '')}" style="width:140px" /></td>
       <td class="actions">
-        <button class="btn btn-secondary btn-small" data-edit="${item.id}">編集</button>
+        <button class="btn btn-small" data-save="${item.id}">保存</button>
         <button class="btn btn-danger btn-small" data-delete="${item.id}">削除</button>
       </td>
     </tr>
-  `).join('');
-
-  tbody.querySelectorAll('[data-edit]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const item = await fetchJson('/api/contracts/' + btn.dataset.edit);
-      fillForm(item);
-    });
-  });
-  tbody.querySelectorAll('[data-delete]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      if (!confirm('この契約を削除しますか？（過去の実績記録には影響しません）')) return;
-      await fetchJson('/api/contracts/' + btn.dataset.delete, { method: 'DELETE' });
-      await loadContracts();
-    });
-  });
+  `;
 }
 
-async function loadContracts() {
-  const status = document.getElementById('filter-status').value;
-  const qs = status ? `?status=${encodeURIComponent(status)}` : '';
-  const data = await fetchJson('/api/contracts' + qs);
-  currentItems = data.items;
-  updateSortIndicators();
+async function saveRow(id) {
+  const tr = document.querySelector(`#contract-rows tr[data-id="${id}"]`);
+  const original = currentItems.find((i) => String(i.id) === String(id));
+  if (!tr || !original) return;
+
+  const startMonth = tr.querySelector('.f-start').value;
+  const endMonth = tr.querySelector('.f-end').value || null;
+  const frequency = tr.querySelector('.f-frequency').value;
+
+  // サーバー側の相関チェック（adminContracts.tsのvalidateCrossFields）と同じ内容をクライアント側でも検証し、
+  // 保存前に即座にエラーを表示する。
+  if (endMonth && endMonth < startMonth) {
+    listError('終了月は開始月以降にしてください');
+    return;
+  }
+  if (frequency === '単発' && endMonth) {
+    listError('単発契約に終了月は設定できません');
+    return;
+  }
+
+  const payload = {
+    externalNo: original.externalNo,
+    majorCategory: tr.querySelector('.f-major').value,
+    category: tr.querySelector('.f-category').value.trim(),
+    counterparty: tr.querySelector('.f-counterparty').value.trim(),
+    amount: Number(tr.querySelector('.f-amount').value),
+    frequency,
+    payDayText: tr.querySelector('.f-payday').value.trim() || null,
+    startMonth,
+    endMonth,
+    status: tr.querySelector('.f-status').value,
+    note: tr.querySelector('.f-note').value.trim() || null,
+    sortOrder: original.sortOrder,
+  };
+
+  try {
+    await fetchJson('/api/contracts/' + id, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    listError('');
+    await loadCategories();
+    await loadContracts();
+  } catch (err) {
+    listError(err.message);
+  }
+}
+
+function renderRows() {
+  const tbody = document.getElementById('contract-rows');
+  const items = visibleItems();
+  tbody.innerHTML = items.map((item) => (editMode ? editRowHtml(item) : viewRowHtml(item))).join('');
+
+  if (editMode) {
+    tbody.querySelectorAll('[data-save]').forEach((btn) => {
+      btn.addEventListener('click', () => saveRow(btn.dataset.save));
+    });
+    tbody.querySelectorAll('[data-delete]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('この契約を削除しますか？（過去の実績記録には影響しません）')) return;
+        await fetchJson('/api/contracts/' + btn.dataset.delete, { method: 'DELETE' });
+        await loadContracts();
+      });
+    });
+  }
+}
+
+function render() {
+  renderHeader();
   renderRows();
 }
 
-document.querySelectorAll('#contract-header-row th[data-sort]').forEach((th) => {
-  th.innerHTML = `${th.textContent} <span class="sort-indicator">▲</span>`;
-  th.addEventListener('click', () => {
-    if (sortState.field === th.dataset.sort) {
-      sortState.dir *= -1;
-    } else {
-      sortState = { field: th.dataset.sort, dir: 1 };
-    }
-    updateSortIndicators();
-    renderRows();
-  });
+async function loadContracts() {
+  const data = await fetchJson('/api/contracts');
+  currentItems = data.items;
+  render();
+}
+
+document.getElementById('edit-mode-toggle').addEventListener('click', () => {
+  editMode = !editMode;
+  const btn = document.getElementById('edit-mode-toggle');
+  btn.textContent = editMode ? '編集モード: ON（クリックでOFFへ）' : '編集モード: OFF';
+  btn.classList.toggle('btn-secondary', !editMode);
+  listError('');
+  render();
 });
 
-document.getElementById('filter-status').addEventListener('change', loadContracts);
-document.getElementById('cancel-edit-btn').addEventListener('click', resetForm);
+const FILTER_IDS = [
+  'filter-major', 'filter-category', 'filter-counterparty', 'filter-frequency', 'filter-status',
+  'filter-amount-min', 'filter-amount-max', 'filter-start-from', 'filter-start-to', 'filter-end-from', 'filter-end-to',
+];
+FILTER_IDS.forEach((id) => {
+  const el = document.getElementById(id);
+  el.addEventListener('input', render);
+  el.addEventListener('change', render);
+});
+document.getElementById('clear-filters-btn').addEventListener('click', () => {
+  FILTER_IDS.forEach((id) => { document.getElementById(id).value = ''; });
+  render();
+});
 
 document.getElementById('contract-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -310,20 +517,12 @@ document.getElementById('contract-form').addEventListener('submit', async (e) =>
   };
 
   try {
-    if (editingId) {
-      await fetchJson('/api/contracts/' + editingId, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-    } else {
-      await fetchJson('/api/contracts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-    }
-    resetForm();
+    await fetchJson('/api/contracts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    document.getElementById('contract-form').reset();
     await loadCategories();
     await loadContracts();
   } catch (err) {

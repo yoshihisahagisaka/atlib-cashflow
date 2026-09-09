@@ -50,7 +50,7 @@
 
   <div class="card">
     <h2>勘定科目マッピング</h2>
-    <p class="info-message">freeeの勘定科目ごとに、どの中分類（契約マスタで使っているカテゴリ）に集計するかを設定します。「未設定」のままの科目は取込時にスキップされ、上の取込結果に警告として表示されます。</p>
+    <p class="info-message">freeeの勘定科目ごとに、どの中分類（契約マスタで使っているカテゴリ）に集計するかを設定します。「未設定」のままの科目は取込時にスキップされ、上の取込結果に警告として表示されます。「売上高」「外注費」等は取引先によって中分類が変わりうるため、ここでのマッピングは初期候補に過ぎません。実際の割り当ては下の「取引先別の内訳」で確認・調整してください。</p>
     <div class="table-scroll">
       <table>
         <thead><tr><th>freee勘定科目</th><th>中分類</th><th>操作</th></tr></thead>
@@ -58,10 +58,28 @@
       </table>
     </div>
   </div>
+
+  <div class="card">
+    <h2>取引先別の内訳（売上・外注）</h2>
+    <p class="info-message">売上高・外注費は同じ勘定科目でも取引先によって中分類（ランニング/新規/スポット等）が異なりうるため、取引先ごとに配分を確認・調整してください。freee取込み直後は自動で提案された配分（過去の実績、または契約マスタの取引先名との一致から推定）になっています。一度保存した取引先は、次回以降の取込みでは上書きされません。</p>
+    <div class="form-row" style="max-width:220px">
+      <label for="allocation-month">対象月</label>
+      <input type="month" id="allocation-month" />
+    </div>
+    <div class="error-message" id="allocation-error"></div>
+    <div id="allocation-groups"></div>
+    <div class="actions" style="margin-top:1rem">
+      <button type="button" class="btn btn-secondary btn-small" id="add-counterparty-btn">＋ 新規取引先を追加</button>
+    </div>
+  </div>
 </div>
 
 <script>
 const yen = (n) => (n < 0 ? '-' : '') + new Intl.NumberFormat('ja-JP').format(Math.abs(n)) + '円';
+
+function escAttr(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
 
 async function fetchJson(url, opts) {
   const res = await fetch(url, opts);
@@ -78,7 +96,7 @@ let categoryOptions = [];
 
 async function loadCategoryOptions() {
   // 契約マスタの登録済みカテゴリ(データが無ければ空)ではなく、中分類の固定マスタ
-  // （category_pay_day_rules、契約が1件も無くても15カテゴリが最初から登録済み）から選択肢を作る。
+  // （category_pay_day_rules、契約が1件も無くても最初から登録済み）から選択肢を作る。
   const data = await fetchJson('/api/daily/rules');
   categoryOptions = data.rules.map((r) => r.category).sort();
 }
@@ -125,6 +143,7 @@ function renderResult(summary) {
   const unmappedRows = summary.unmappedCategories
     .map((u) => `<tr><td>${u.freeeCategory}</td><td class="num">${yen(u.total)}</td></tr>`)
     .join('');
+  const pending = summary.pendingAllocations || [];
 
   el.innerHTML = `
     <p class="success-message">取込完了: ${summary.importedCount}件（中分類×月）を実績として保存しました。</p>
@@ -133,6 +152,10 @@ function renderResult(summary) {
     ${summary.unmappedCategories.length > 0 ? `
       <h3 style="font-size:0.95rem;color:var(--color-danger)">⚠️ 未マッピングのためスキップ（下のマッピング表で設定してください）</h3>
       <table><thead><tr><th>freee勘定科目</th><th class="num">合計</th></tr></thead><tbody>${unmappedRows}</tbody></table>
+    ` : ''}
+    ${pending.length > 0 ? `
+      <h3 style="font-size:0.95rem;color:var(--color-orange-dark)">📋 取引先別の内訳（自動提案・要確認）: ${pending.length}件</h3>
+      <p class="info-message">下の「取引先別の内訳」で対象月を選び、提案された中分類でよいか確認してください。</p>
     ` : ''}
   `;
 }
@@ -160,14 +183,164 @@ document.getElementById('import-btn').addEventListener('click', async () => {
     const summary = await res.json();
     renderResult(summary);
     await loadMappings();
+    if ((summary.pendingAllocations || []).length > 0) {
+      const firstMonth = summary.pendingAllocations[0].yearMonth;
+      document.getElementById('allocation-month').value = firstMonth;
+      await loadAllocations();
+    }
   } catch (err) {
     errorEl.textContent = err.message;
   }
 });
 
+// ---- 取引先別の内訳（按分レビュー） ----
+
+let allocationCategories = [];
+
+function currentYearMonth() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+async function loadAllocationCategories() {
+  const data = await fetchJson('/api/actuals/allocations/categories');
+  allocationCategories = data.categories;
+}
+
+function allocationCategorySelectHtml(selected) {
+  return `<select class="alloc-category">
+    <option value="">選択してください</option>
+    ${allocationCategories.map((c) => `<option value="${c}" ${c === selected ? 'selected' : ''}>${c}</option>`).join('')}
+  </select>`;
+}
+
+function allocationRowHtml(a) {
+  const id = a && a.id ? a.id : '';
+  const category = a ? a.category : '';
+  const amount = a && a.amount !== undefined ? a.amount : '';
+  const note = a && a.note ? a.note : '';
+  return `<tr data-id="${id}">
+    <td>${allocationCategorySelectHtml(category)}</td>
+    <td><input type="number" class="alloc-amount" value="${amount}" style="width:130px" /></td>
+    <td><input type="text" class="alloc-note" value="${escAttr(note)}" style="width:160px" placeholder="任意" /></td>
+    <td><button type="button" class="btn btn-danger btn-small" data-remove-row>削除</button></td>
+  </tr>`;
+}
+
+function allocationGroupHtml(month, group) {
+  const source = group.allocations.length > 0 ? group.allocations[0].source : 'manual';
+  const freeeTotal = group.allocations.filter((a) => a.source === 'freee').reduce((s, a) => s + a.amount, 0);
+  const rowsHtml = group.allocations.length > 0
+    ? group.allocations.map((a) => allocationRowHtml(a)).join('')
+    : allocationRowHtml(null);
+  return `
+    <div class="card" style="margin-bottom:1rem;padding:1rem 1.25rem" data-counterparty="${escAttr(group.counterparty)}" data-source="${source}">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem;gap:1rem;flex-wrap:wrap">
+        <strong>${group.counterparty}</strong>
+        ${freeeTotal !== 0 ? `<span class="info-message" style="margin:0">freee取込み合計（参考）: ${yen(freeeTotal)}</span>` : ''}
+      </div>
+      <table>
+        <thead><tr><th>中分類</th><th class="num">金額</th><th>備考</th><th></th></tr></thead>
+        <tbody class="alloc-rows">${rowsHtml}</tbody>
+      </table>
+      <div class="error-message" data-group-error></div>
+      <div class="actions" style="margin-top:0.5rem">
+        <button type="button" class="btn btn-secondary btn-small" data-add-row>＋ 行を追加</button>
+        <button type="button" class="btn btn-small" data-save-group>保存</button>
+      </div>
+    </div>
+  `;
+}
+
+function attachGroupHandlers(month, container) {
+  container.querySelectorAll('[data-add-row]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tbody = btn.closest('.card').querySelector('.alloc-rows');
+      tbody.insertAdjacentHTML('beforeend', allocationRowHtml(null));
+    });
+  });
+  container.querySelectorAll('[data-remove-row]').forEach((btn) => {
+    btn.addEventListener('click', () => btn.closest('tr').remove());
+  });
+  container.querySelectorAll('[data-save-group]').forEach((btn) => {
+    btn.addEventListener('click', () => saveAllocationGroup(month, btn.closest('.card')));
+  });
+}
+
+async function saveAllocationGroup(month, groupEl) {
+  const errorEl = groupEl.querySelector('[data-group-error]');
+  errorEl.textContent = '';
+  const counterparty = groupEl.dataset.counterparty;
+  const source = groupEl.dataset.source;
+  const entries = [...groupEl.querySelectorAll('.alloc-rows tr')].map((tr) => ({
+    category: tr.querySelector('.alloc-category').value,
+    amount: Number(tr.querySelector('.alloc-amount').value || 0),
+    note: tr.querySelector('.alloc-note').value.trim() || null,
+  }));
+  if (entries.some((e) => !e.category)) {
+    errorEl.textContent = 'すべての行で中分類を選択してください';
+    return;
+  }
+  try {
+    await fetchJson('/api/actuals/allocations', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ yearMonth: month, counterparty, source, entries }),
+    });
+    await loadAllocations();
+  } catch (err) {
+    errorEl.textContent = err.message;
+  }
+}
+
+async function loadAllocations() {
+  const month = document.getElementById('allocation-month').value;
+  if (!month) return;
+  const errorEl = document.getElementById('allocation-error');
+  errorEl.textContent = '';
+  const container = document.getElementById('allocation-groups');
+  try {
+    const data = await fetchJson(`/api/actuals/allocations/${month}`);
+    if (data.counterparties.length === 0) {
+      container.innerHTML = '<p class="info-message">この月の取引先別内訳はまだありません。freeeを取込むか、下の「新規取引先を追加」から登録してください。</p>';
+      return;
+    }
+    container.innerHTML = data.counterparties.map((g) => allocationGroupHtml(month, g)).join('');
+    attachGroupHandlers(month, container);
+  } catch (err) {
+    errorEl.textContent = err.message;
+  }
+}
+
+document.getElementById('allocation-month').addEventListener('change', loadAllocations);
+
+document.getElementById('add-counterparty-btn').addEventListener('click', async () => {
+  const month = document.getElementById('allocation-month').value;
+  if (!month) {
+    document.getElementById('allocation-error').textContent = '先に対象月を選択してください';
+    return;
+  }
+  const name = prompt('取引先名を入力してください');
+  if (!name || !name.trim()) return;
+  const container = document.getElementById('allocation-groups');
+  if (container.querySelector('.info-message')) container.innerHTML = '';
+  const suggestion = await fetchJson(`/api/actuals/allocations/suggest/${encodeURIComponent(name.trim())}`).catch(() => ({ suggestedCategory: null }));
+  container.insertAdjacentHTML(
+    'beforeend',
+    allocationGroupHtml(month, {
+      counterparty: name.trim(),
+      allocations: suggestion.suggestedCategory ? [{ category: suggestion.suggestedCategory, amount: 0, note: null, source: 'manual' }] : [],
+    }),
+  );
+  attachGroupHandlers(month, container);
+});
+
 (async () => {
   await loadCategoryOptions();
   await loadMappings();
+  await loadAllocationCategories();
+  document.getElementById('allocation-month').value = currentYearMonth();
+  await loadAllocations();
 })();
 </script>
 </body>

@@ -24,7 +24,7 @@
 <script>
 const yen = (n) => (n < 0 ? '-' : '') + new Intl.NumberFormat('ja-JP').format(Math.abs(n));
 const DANGER_LABELS = { shortage: '⛔ショート', critical: '⛔緊急', danger: '🔴危険', caution: '🟡注意', safe: '🟢安全' };
-const INCOME_CATEGORY_GROUPS = { running: ['売上-ランニング', '売上-新規'], spot: ['売上-スポット'], grant: ['助成金'] };
+const INCOME_CATEGORY_GROUPS = { running: ['売上-ランニング', '売上-新規'], spot: ['売上-スポット'], grant: ['助成金'], misc: ['未分類入金'] };
 const FINANCE_CATEGORY_GROUPS = { borrowingIncome: ['借入金'], principalRepayment: ['借入返済-元金'], interest: ['借入返済-利息'] };
 function monthLabel(ym) { const [y, m] = ym.split('-'); return `${y}/${Number(m)}`; }
 function anyActual(actualCategories, categories) { return categories.some((c) => actualCategories.includes(c)); }
@@ -38,8 +38,14 @@ function sectionRow(label, colCount) {
 }
 
 async function main() {
-  const res = await fetch('/api/forecast/monthly');
+  const [res, costTypesRes] = await Promise.all([
+    fetch('/api/forecast/monthly'),
+    fetch('/api/strac/cost-types'),
+  ]);
   const data = await res.json();
+  const costTypesData = await costTypesRes.json();
+  const costTypeByCategory = {};
+  costTypesData.costTypes.forEach((c) => { costTypeByCategory[c.category] = c.costType; });
   const { months, summaries } = data;
 
   document.getElementById('period').textContent =
@@ -57,12 +63,33 @@ async function main() {
     summaries.map((s) => anyActual(s.actualCategories, INCOME_CATEGORY_GROUPS.spot))));
   body.push(row('助成金・その他入金', summaries.map((s) => s.income.grant), null,
     summaries.map((s) => anyActual(s.actualCategories, INCOME_CATEGORY_GROUPS.grant))));
+  body.push(row('未分類入金', summaries.map((s) => s.income.misc), null,
+    summaries.map((s) => anyActual(s.actualCategories, INCOME_CATEGORY_GROUPS.misc))));
+  (summaries[0] ? summaries[0].income.extra.map((e) => e.category) : []).forEach((category, idx) => {
+    body.push(row(category, summaries.map((s) => s.income.extra[idx].amount), null,
+      summaries.map((s) => anyActual(s.actualCategories, [category]))));
+  });
   body.push(row('営業収入合計', summaries.map((s) => s.income.total), 'total'));
   body.push(sectionRow('【営業支出】', colCount));
-  (summaries[0] ? summaries[0].expense.rows.map((r) => r.label) : []).forEach((label, idx) => {
-    body.push(row(label, summaries.map((s) => s.expense.rows[idx].amount), null,
-      summaries.map((s) => anyActual(s.actualCategories, s.expense.rows[idx].categories))));
+  const expenseRowDefs = summaries[0] ? summaries[0].expense.rows.map((r) => ({ key: r.key, label: r.label, categories: r.categories })) : [];
+  const variableDefs = expenseRowDefs.filter((d) => (costTypeByCategory[d.categories[0]] ?? 'fixed') === 'variable');
+  const fixedDefs = expenseRowDefs.filter((d) => (costTypeByCategory[d.categories[0]] ?? 'fixed') !== 'variable');
+  const rowByKey = (s, key) => s.expense.rows.find((r) => r.key === key)?.amount ?? 0;
+
+  body.push(sectionRow('変動費', colCount));
+  variableDefs.forEach((d) => {
+    body.push(row(d.label, summaries.map((s) => rowByKey(s, d.key)), null,
+      summaries.map((s) => anyActual(s.actualCategories, d.categories))));
   });
+  body.push(row('変動費合計', summaries.map((s) => variableDefs.reduce((acc, d) => acc + rowByKey(s, d.key), 0)), 'total'));
+
+  body.push(sectionRow('固定費', colCount));
+  fixedDefs.forEach((d) => {
+    body.push(row(d.label, summaries.map((s) => rowByKey(s, d.key)), null,
+      summaries.map((s) => anyActual(s.actualCategories, d.categories))));
+  });
+  body.push(row('固定費合計', summaries.map((s) => fixedDefs.reduce((acc, d) => acc + rowByKey(s, d.key), 0)), 'total'));
+
   body.push(row('営業支出合計', summaries.map((s) => s.expense.total), 'total'));
   body.push(row('営業収支', summaries.map((s) => s.operatingBalance), 'total'));
   body.push(sectionRow('【財務収支】', colCount));

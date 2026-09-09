@@ -2,7 +2,9 @@ import { Router } from 'express';
 import type { ContractRepo } from '../services/contractRepo';
 import type { ForecastSettingsRepo } from '../services/forecastSettingsRepo';
 import type { ActualsRepo } from '../services/actualsRepo';
+import type { CategoryCostTypeRepo } from '../services/categoryCostTypeRepo';
 import { computeMonthlySummaries } from '../domain/cashflowContract';
+import type { CostType } from '../domain/stracAnalysis';
 import { monthsInWindow } from '../lib/monthUtils';
 import { buildWorkbook } from '../services/excelExportService';
 
@@ -11,6 +13,7 @@ export function createExportExcelRouter(
   contractRepo: ContractRepo,
   forecastSettingsRepo: ForecastSettingsRepo,
   actualsRepo: ActualsRepo,
+  categoryCostTypeRepo: CategoryCostTypeRepo,
 ): Router {
   const router = Router();
 
@@ -25,8 +28,10 @@ export function createExportExcelRouter(
     const months = monthsInWindow(settings.startMonth, settings.windowMonths);
     const actuals = actualsRepo.listForMonths(months);
     const summaries = computeMonthlySummaries(contracts, months, settings.openingBalance, actuals);
+    const costTypeByCategory: Record<string, CostType> = {};
+    for (const c of categoryCostTypeRepo.list()) costTypeByCategory[c.category] = c.costType;
 
-    const buffer = await buildWorkbook({ contracts, settings, months, summaries });
+    const buffer = await buildWorkbook({ contracts, settings, months, summaries, costTypeByCategory });
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

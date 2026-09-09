@@ -14,6 +14,9 @@
   details.card[open] summary { margin-bottom: 1rem; }
 
   #trend-table { border-collapse: separate; border-spacing: 0; }
+  #trend-table tr.section-head-row td {
+    background: #f3f4f6; font-weight: 700; color: var(--color-primary); position: static;
+  }
   #trend-table td.cat-name {
     width: 168px; min-width: 168px; position: sticky; left: 0; background: #fff; z-index: 1;
     border-right: 1px solid var(--color-border); white-space: normal; font-weight: 600;
@@ -135,7 +138,7 @@
 
   <div class="card">
     <h2>実績推移（予測併記）</h2>
-    <p class="info-message">科目ごとに「実績」「予測」「差異」の3行で一覧表示します（単位は万円）。契約マスタの予測期間より前の月（例: 契約開始前の過去実績）も含めた全期間の推移を確認できます。月ヘッダーの🔒は予算確定済み、破線の月は未確定（契約マスタから自動計算中）を表します。科目名の▲▼で行の並び順を入れ替えられます（この端末にのみ保存されます）。表の下部に収入計・支出計・収支計・翌月繰越（現金残高）を追加しています（現金残高は「設定」の開始残高を起点に、実績があればその値、無ければ予測で補って算出した参考値です）。</p>
+    <p class="info-message">科目ごとに「実績」「予測」「差異」の3行で一覧表示します（単位は万円）。契約マスタの予測期間より前の月（例: 契約開始前の過去実績）も含めた全期間の推移を確認できます。月ヘッダーの🔒は予算確定済み、破線の月は未確定（契約マスタから自動計算中）を表します。科目名の▲▼で行の並び順を入れ替えられます（この端末にのみ保存されます）。【収入】【支出（変動費）】【支出（固定費）】【財務収支】の見出しは月次資金繰り表と同じ並びで、変動費/固定費の分類は<a href="/strac.html">STRAC分析</a>の設定と連動します。表の下部に収入計・支出計・収支計・翌月繰越（現金残高）を追加しています（現金残高は「設定」の開始残高を起点に、実績があればその値、無ければ予測で補って算出した参考値です）。</p>
     <div class="error-message" id="trend-error"></div>
     <div class="table-scroll">
       <table id="trend-table"></table>
@@ -162,6 +165,9 @@
           </thead>
           <tbody id="variance-rows"></tbody>
         </table>
+      </div>
+      <div class="actions" style="margin-top:0.75rem">
+        <button type="button" class="btn" id="save-all-actuals-btn">変更を保存</button>
       </div>
     </div>
   </details>
@@ -249,34 +255,19 @@ async function loadMonth() {
     const tbody = document.getElementById('variance-rows');
     tbody.innerHTML = data.variance.map((v) => `
       <tr data-category="${v.category}">
-        <td>${v.category}</td>
+        <td>${categoryLabel(v.category)}</td>
         <td class="num">${yen(v.forecastAmount)}</td>
         <td class="num">
-          <input type="number" class="actual-input" data-category="${v.category}" value="${v.actualAmount ?? ''}" placeholder="未入力" style="width:140px;display:inline-block" />
+          <input type="number" class="actual-input" data-category="${v.category}" data-original="${v.actualAmount ?? ''}" value="${v.actualAmount ?? ''}" placeholder="未入力" style="width:140px;display:inline-block" />
         </td>
         <td class="num ${varianceClass(v.variance)}">${yen(v.variance)}</td>
         <td class="num ${varianceClass(v.variance)}">${pct(v.variancePct)}</td>
         <td class="actions">
-          <button class="btn btn-small" data-save="${v.category}">保存</button>
           <button class="btn btn-secondary btn-small" data-clear="${v.category}" ${v.actualAmount === null ? 'disabled' : ''}>クリア</button>
         </td>
       </tr>
     `).join('');
 
-    tbody.querySelectorAll('[data-save]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const category = btn.dataset.save;
-        const input = tbody.querySelector(`input[data-category="${CSS.escape(category)}"]`);
-        const amount = Number(input.value || 0);
-        try {
-          await saveActual(month, category, amount);
-          await loadMonth();
-          await loadTrend();
-        } catch (err) {
-          errorEl.textContent = err.message;
-        }
-      });
-    });
     tbody.querySelectorAll('[data-clear]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         try {
@@ -292,6 +283,29 @@ async function loadMonth() {
     errorEl.textContent = err.message;
   }
 }
+
+document.getElementById('save-all-actuals-btn').addEventListener('click', async () => {
+  const month = document.getElementById('month-picker').value;
+  const errorEl = document.getElementById('load-error');
+  errorEl.textContent = '';
+  const changedInputs = [...document.querySelectorAll('#variance-rows .actual-input')]
+    .filter((input) => input.value !== input.dataset.original);
+  if (changedInputs.length === 0) return;
+  try {
+    for (const input of changedInputs) {
+      const category = input.dataset.category;
+      if (input.value === '') {
+        await clearActual(month, category);
+      } else {
+        await saveActual(month, category, Number(input.value));
+      }
+    }
+    await loadMonth();
+    await loadTrend();
+  } catch (err) {
+    errorEl.textContent = err.message;
+  }
+});
 
 document.getElementById('fix-btn').addEventListener('click', async () => {
   const month = document.getElementById('month-picker').value;
@@ -440,6 +454,31 @@ const SUB_ROWS = [
   { kind: 'variance', label: '差異' },
 ];
 
+// 月次資金繰り表と同じ並び（収入→支出(変動費→固定費)→財務）。ユーザーが▲▼で並び替えていない
+// カテゴリはこの順序をデフォルトにする（アルファベット順だと月次資金繰り表と印象が揃わないため）。
+const FINANCE_CATEGORIES = ['借入金', '借入返済-元金', '借入返済-利息'];
+const INCOME_CATEGORIES = [
+  '売上-ランニング', '売上-新規', '売上-スポット', '助成金', '未分類入金', '雑収入', '受取配当金',
+];
+// 変動費（STRAC分類。実際の変動費/固定費一覧は/api/strac/cost-typesから取得し、これは初期表示順の目安）。
+const VARIABLE_EXPENSE_ORDER = ['外注-ランニング', '外注-スポット', '外注', '仕入高', '荷造運賃'];
+const FIXED_EXPENSE_ORDER = [
+  '社会保険料', 'カード-月次', 'カード-年払い', '税金-源泉住民', '給与', '固定費', '税金-消費税', '税金-法人税', '未分類出金',
+  '給料手当', '役員報酬', '賞与', '役員賞与', '法定福利費',
+  '地代家賃', '通信費', '保険料', 'リース料', '減価償却費',
+  '広告宣伝費', '交際費', '会議費', '旅費交通費', '研修費', '福利厚生費', '消耗品費', '諸会費', '燃料費', '雑費', '租税公課', '支払手数料',
+];
+const CANONICAL_CATEGORY_ORDER = [...INCOME_CATEGORIES, ...VARIABLE_EXPENSE_ORDER, ...FIXED_EXPENSE_ORDER, ...FINANCE_CATEGORIES];
+
+// 実際の変動費/固定費タグ（STRAC設定、/api/strac/cost-typesから取得。読み込み前はVARIABLE_EXPENSE_ORDERで代用）。
+let variableExpenseCategories = new Set(VARIABLE_EXPENSE_ORDER);
+function sectionOf(category) {
+  if (INCOME_CATEGORIES.includes(category)) return '収入';
+  if (FINANCE_CATEGORIES.includes(category)) return '財務収支';
+  if (variableExpenseCategories.has(category)) return '支出（変動費）';
+  return '支出（固定費）';
+}
+
 const CATEGORY_ORDER_KEY = 'atlib-cashflow-actuals-category-order';
 function loadCategoryOrder() {
   try {
@@ -456,7 +495,14 @@ function applyCategoryOrder(categories) {
   const saved = loadCategoryOrder();
   const savedSet = new Set(saved);
   const ordered = saved.filter((c) => categories.includes(c));
-  const rest = categories.filter((c) => !savedSet.has(c)).sort();
+  const rest = categories.filter((c) => !savedSet.has(c)).sort((a, b) => {
+    const ai = CANONICAL_CATEGORY_ORDER.indexOf(a);
+    const bi = CANONICAL_CATEGORY_ORDER.indexOf(b);
+    if (ai === -1 && bi === -1) return a.localeCompare(b, 'ja');
+    if (ai === -1) return 1;
+    if (bi === -1) return -1;
+    return ai - bi;
+  });
   return [...ordered, ...rest];
 }
 
@@ -524,14 +570,21 @@ function renderTrendTable(data) {
     }).join('')}
   </tr></thead>`;
 
+  const colCount = data.months.length + 2;
+  let previousSection = null;
   const body = categoriesWithActuals.map((category, gi) => {
     const groupClass = gi % 2 === 1 ? ' cat-group-b' : '';
+    const section = sectionOf(category);
+    const sectionHeaderHtml = section !== previousSection
+      ? `<tr class="section-head-row"><td colspan="${colCount}">【${section}】</td></tr>`
+      : '';
+    previousSection = section;
     const rowMax = Math.max(0, ...data.months.map((m) => {
       const v = byKey.get(`${m}|${category}`);
       return v && v.actualAmount !== null ? Math.abs(v.variance) : 0;
     }));
 
-    return SUB_ROWS.map(({ kind, label }, ri) => {
+    return sectionHeaderHtml + SUB_ROWS.map(({ kind, label }, ri) => {
       const cells = data.months.map((m) => {
         const v = byKey.get(`${m}|${category}`);
         if (!v || v.actualAmount === null) return `<td class="num">—</td>`;
@@ -595,6 +648,15 @@ function renderTrendTable(data) {
   renderVarianceChart(data.months, data.variance);
 }
 
+async function loadCostTypes() {
+  try {
+    const data = await fetchJson('/api/strac/cost-types');
+    variableExpenseCategories = new Set(data.costTypes.filter((c) => c.costType === 'variable').map((c) => c.category));
+  } catch (_e) {
+    // 取得できなくてもVARIABLE_EXPENSE_ORDERの初期値でセクション分けを続行する
+  }
+}
+
 async function loadTrend() {
   const errorEl = document.getElementById('trend-error');
   errorEl.textContent = '';
@@ -610,6 +672,7 @@ async function loadTrend() {
 document.getElementById('month-picker').value = currentMonth();
 document.getElementById('month-picker').addEventListener('change', loadMonth);
 loadMonth();
+loadCostTypes().then(() => { if (lastTrendData) renderTrendTable(lastTrendData); });
 loadTrend();
 window.addEventListener('resize', () => { loadTrend(); });
 </script>

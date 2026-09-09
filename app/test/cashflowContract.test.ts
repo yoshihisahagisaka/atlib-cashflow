@@ -235,7 +235,7 @@ describe('computeMonthlySummaries — hand-verified against the original 資金�
       const actuals = [{ yearMonth: '2026-08', category: '給与', amount: -6_200_000 }];
       const [aug] = computeMonthlySummaries(contracts, ['2026-08'], 16_523_165, actuals);
 
-      expect(aug!.expense.rows.find((r) => r.key === 'subcontract')!.amount).toBe(-4_310_000); // 外注は予測のまま
+      expect(aug!.expense.rows.find((r) => r.key === 'subcontractUnclassified')!.amount).toBe(-4_310_000); // 外注は予測のまま
       expect(aug!.actualCategories).not.toContain('外注');
     });
 
@@ -250,5 +250,68 @@ describe('computeMonthlySummaries — hand-verified against the original 資金�
       const withExplicitEmpty = computeMonthlySummaries(contracts, ['2026-08'], 16_523_165, []);
       expect(withDefault).toEqual(withExplicitEmpty);
     });
+  });
+});
+
+describe('未分類入金/未分類出金 (contracts.master categories with no dedicated forecast row)', () => {
+  it('includes 未分類入金 in income.misc/income.total and 未分類出金 as its own expense row, both affecting closingBalance', () => {
+    const contracts: Contract[] = [
+      makeContract({ id: 1, majorCategory: '入金', category: '未分類入金', amount: 200_000, startMonth: '2026-08' }),
+      makeContract({ id: 2, majorCategory: '出金', category: '未分類出金', amount: 300_000, startMonth: '2026-08' }),
+    ];
+
+    const [aug] = computeMonthlySummaries(contracts, ['2026-08'], 0);
+
+    expect(aug!.income.misc).toBe(200_000);
+    expect(aug!.income.total).toBe(200_000);
+    const miscExpenseRow = aug!.expense.rows.find((r) => r.key === 'miscExpense');
+    expect(miscExpenseRow).toMatchObject({ label: '未分類出金', amount: -300_000, categories: ['未分類出金'] });
+    expect(aug!.expense.total).toBe(-300_000);
+    expect(aug!.closingBalance).toBe(-100_000); // 200,000 - 300,000
+  });
+
+  it('folds 未分類入金 into the afterReceivables waterfall step alongside running/spot/grant income', () => {
+    const contracts: Contract[] = [
+      makeContract({ id: 1, majorCategory: '入金', category: '未分類入金', amount: 50_000, startMonth: '2026-08' }),
+    ];
+    const [aug] = computeMonthlySummaries(contracts, ['2026-08'], 1_000_000);
+    expect(aug!.waterfall.afterReceivables).toBe(1_050_000);
+  });
+});
+
+describe('waterfall reflects both legacy and split-out 社会保険料/給与 categories (中分類のFreee勘定科目化に伴う回帰テスト)', () => {
+  it('uses the legacy 社会保険料/給与 categories when that is all a contract uses', () => {
+    const contracts: Contract[] = [
+      makeContract({ id: 1, majorCategory: '出金', category: '社会保険料', amount: 100_000, startMonth: '2026-08' }),
+      makeContract({ id: 2, majorCategory: '出金', category: '給与', amount: 500_000, startMonth: '2026-08' }),
+    ];
+    const [aug] = computeMonthlySummaries(contracts, ['2026-08'], 1_000_000);
+    expect(aug!.waterfall.afterSocialInsurance).toBe(900_000);
+    expect(aug!.waterfall.afterPayroll).toBe(400_000);
+  });
+
+  it('uses the new split-out 法定福利費/給料手当・役員報酬・賞与・役員賞与 categories', () => {
+    const contracts: Contract[] = [
+      makeContract({ id: 1, majorCategory: '出金', category: '法定福利費', amount: 100_000, startMonth: '2026-08' }),
+      makeContract({ id: 2, majorCategory: '出金', category: '給料手当', amount: 300_000, startMonth: '2026-08' }),
+      makeContract({ id: 3, majorCategory: '出金', category: '役員報酬', amount: 150_000, startMonth: '2026-08' }),
+      makeContract({ id: 4, majorCategory: '出金', category: '賞与', amount: 30_000, startMonth: '2026-08' }),
+      makeContract({ id: 5, majorCategory: '出金', category: '役員賞与', amount: 20_000, startMonth: '2026-08' }),
+    ];
+    const [aug] = computeMonthlySummaries(contracts, ['2026-08'], 1_000_000);
+    expect(aug!.waterfall.afterSocialInsurance).toBe(900_000);
+    expect(aug!.waterfall.afterPayroll).toBe(400_000); // 300k+150k+30k+20k = 500k同額
+  });
+
+  it('sums legacy and split-out categories together when both are present in the same month', () => {
+    const contracts: Contract[] = [
+      makeContract({ id: 1, majorCategory: '出金', category: '社会保険料', amount: 100_000, startMonth: '2026-08' }),
+      makeContract({ id: 2, majorCategory: '出金', category: '法定福利費', amount: 40_000, startMonth: '2026-08' }),
+      makeContract({ id: 3, majorCategory: '出金', category: '給与', amount: 200_000, startMonth: '2026-08' }),
+      makeContract({ id: 4, majorCategory: '出金', category: '給料手当', amount: 300_000, startMonth: '2026-08' }),
+    ];
+    const [aug] = computeMonthlySummaries(contracts, ['2026-08'], 1_000_000);
+    expect(aug!.waterfall.afterSocialInsurance).toBe(860_000); // 1,000,000 - 140,000
+    expect(aug!.waterfall.afterPayroll).toBe(360_000); // 860,000 - 500,000
   });
 });

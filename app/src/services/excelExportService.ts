@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs';
 import type { ContractRecord } from './contractRepo';
 import type { ForecastSettings } from './forecastSettingsRepo';
 import { DANGER_LABELS, type MonthlySummary } from '../domain/cashflowContract';
+import type { CostType } from '../domain/stracAnalysis';
 import { monthLabel, type YearMonth } from '../lib/monthUtils';
 
 const YEN_FORMAT = '#,##0;[Red]-#,##0';
@@ -41,7 +42,12 @@ function addContractsSheet(wb: ExcelJS.Workbook, contracts: ContractRecord[]): v
   ws.getColumn('amount').numFmt = YEN_FORMAT;
 }
 
-function addMonthlySheet(wb: ExcelJS.Workbook, months: YearMonth[], summaries: MonthlySummary[]): void {
+function addMonthlySheet(
+  wb: ExcelJS.Workbook,
+  months: YearMonth[],
+  summaries: MonthlySummary[],
+  costTypeByCategory: Record<string, CostType>,
+): void {
   const ws = wb.addWorksheet('月次資金繰り表');
   const monthCols = months.map(monthLabel);
 
@@ -66,13 +72,26 @@ function addMonthlySheet(wb: ExcelJS.Workbook, months: YearMonth[], summaries: M
   numRow('ランニング売上入金', summaries.map((s) => s.income.running));
   numRow('スポット売上入金', summaries.map((s) => s.income.spot));
   numRow('助成金・その他入金', summaries.map((s) => s.income.grant));
+  numRow('未分類入金', summaries.map((s) => s.income.misc));
+  (summaries[0]?.income.extra ?? []).forEach((e, idx) => {
+    numRow(e.category, summaries.map((s) => s.income.extra[idx]!.amount));
+  });
   numRow('営業収入合計', summaries.map((s) => s.income.total), true);
 
   sectionRow('【営業支出】');
-  const expenseLabels = summaries[0]?.expense.rows.map((r) => r.label) ?? [];
-  expenseLabels.forEach((label, idx) => {
-    numRow(label, summaries.map((s) => s.expense.rows[idx]!.amount));
-  });
+  const expenseRowDefs = summaries[0]?.expense.rows.map((r) => ({ key: r.key, label: r.label, categories: r.categories })) ?? [];
+  const variableDefs = expenseRowDefs.filter((d) => (costTypeByCategory[d.categories[0]!] ?? 'fixed') === 'variable');
+  const fixedDefs = expenseRowDefs.filter((d) => (costTypeByCategory[d.categories[0]!] ?? 'fixed') !== 'variable');
+  const rowByKey = (s: MonthlySummary, key: string) => s.expense.rows.find((r) => r.key === key)?.amount ?? 0;
+
+  sectionRow('変動費');
+  variableDefs.forEach((d) => numRow(d.label, summaries.map((s) => rowByKey(s, d.key))));
+  numRow('変動費合計', summaries.map((s) => variableDefs.reduce((acc, d) => acc + rowByKey(s, d.key), 0)), true);
+
+  sectionRow('固定費');
+  fixedDefs.forEach((d) => numRow(d.label, summaries.map((s) => rowByKey(s, d.key))));
+  numRow('固定費合計', summaries.map((s) => fixedDefs.reduce((acc, d) => acc + rowByKey(s, d.key), 0)), true);
+
   numRow('営業支出合計', summaries.map((s) => s.expense.total), true);
 
   numRow('営業収支', summaries.map((s) => s.operatingBalance), true);
@@ -139,6 +158,7 @@ export interface ExportWorkbookParams {
   settings: ForecastSettings;
   months: YearMonth[];
   summaries: MonthlySummary[];
+  costTypeByCategory: Record<string, CostType>;
 }
 
 /**
@@ -152,7 +172,7 @@ export async function buildWorkbook(params: ExportWorkbookParams): Promise<Excel
   wb.created = new Date();
 
   addContractsSheet(wb, params.contracts);
-  addMonthlySheet(wb, params.months, params.summaries);
+  addMonthlySheet(wb, params.months, params.summaries, params.costTypeByCategory);
   addDashboardSheet(wb, params.settings, params.months, params.summaries);
 
   return wb.xlsx.writeBuffer();

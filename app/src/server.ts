@@ -14,6 +14,7 @@ import { DailyEntriesRepo } from './services/dailyEntriesRepo';
 import { ActualsRepo } from './services/actualsRepo';
 import { BudgetSnapshotRepo } from './services/budgetSnapshotRepo';
 import { FreeeCategoryMappingRepo } from './services/freeeCategoryMappingRepo';
+import { ActualCounterpartyAllocationRepo } from './services/actualCounterpartyAllocationRepo';
 import { CategoryCostTypeRepo } from './services/categoryCostTypeRepo';
 import { UsersRepo } from './services/usersRepo';
 import { Mailer } from './services/mailer';
@@ -25,6 +26,7 @@ import { createForecastRouter } from './routes/forecast';
 import { createAdminDailyRouter } from './routes/adminDailyEntries';
 import { createAdminActualsRouter } from './routes/adminActuals';
 import { createAdminFreeeImportRouter } from './routes/adminFreeeImport';
+import { createAdminActualAllocationsRouter } from './routes/adminActualAllocations';
 import { createAdminExcelImportRouter } from './routes/adminExcelImport';
 import { createAdminContractSuggestionsRouter } from './routes/adminContractSuggestions';
 import { createExportExcelRouter } from './routes/exportExcel';
@@ -52,6 +54,7 @@ function main(): void {
   const actualsRepo = new ActualsRepo(db);
   const budgetSnapshotRepo = new BudgetSnapshotRepo(db);
   const freeeCategoryMappingRepo = new FreeeCategoryMappingRepo(db);
+  const actualCounterpartyAllocationRepo = new ActualCounterpartyAllocationRepo(db);
   const categoryCostTypeRepo = new CategoryCostTypeRepo(db);
   const usersRepo = new UsersRepo(db);
   const mailer = new Mailer(config.smtp);
@@ -96,12 +99,25 @@ function main(): void {
     ...adminGate,
     createAdminDailyRouter(contractRepo, forecastSettingsRepo, categoryPayDayRuleRepo, dailyEntriesRepo, actualsRepo),
   );
-  // /api/actuals/freee は /api/actuals よりも先にマウントすること
-  // （逆順だとadminActualsRouter側の/:month/:categoryパターンに'freee/...'が誤って
+  // /api/actuals/freee・/api/actuals/allocations は /api/actuals よりも先にマウントすること
+  // （逆順だとadminActualsRouter側の/:month/:categoryパターンに'freee/...'等が誤って
   // フォールスルーする余地を作ってしまうため、明示的に安全な順序にする）。
-  app.use('/api/actuals/freee', ...adminGate, createAdminFreeeImportRouter(freeeCategoryMappingRepo, actualsRepo));
+  app.use(
+    '/api/actuals/freee',
+    ...adminGate,
+    createAdminFreeeImportRouter(freeeCategoryMappingRepo, actualsRepo, actualCounterpartyAllocationRepo, contractRepo),
+  );
+  app.use(
+    '/api/actuals/allocations',
+    ...adminGate,
+    createAdminActualAllocationsRouter(actualCounterpartyAllocationRepo, actualsRepo, contractRepo),
+  );
   app.use('/api/actuals', ...adminGate, createAdminActualsRouter(actualsRepo, contractRepo, budgetSnapshotRepo, forecastSettingsRepo));
-  app.use('/api/export/excel', ...adminGate, createExportExcelRouter(contractRepo, forecastSettingsRepo, actualsRepo));
+  app.use(
+    '/api/export/excel',
+    ...adminGate,
+    createExportExcelRouter(contractRepo, forecastSettingsRepo, actualsRepo, categoryCostTypeRepo),
+  );
   app.use('/api/export/pdf', ...adminGate, createExportPdfRouter(`http://127.0.0.1:${config.port}`));
   app.use('/api/strac', ...adminGate, createStracRouter(contractRepo, actualsRepo, categoryCostTypeRepo));
 

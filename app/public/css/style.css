@@ -13,6 +13,7 @@
   --color-bg: #f8fafc;
   --color-text: #1f2937;
   --color-muted: #6b7280;
+  --nav-height: 56px;
 }
 
 * {
@@ -32,8 +33,12 @@ body {
   justify-content: space-between;
   background: var(--color-primary);
   color: #fff;
-  padding: 0.75rem 1.5rem;
+  height: var(--nav-height);
+  padding: 0 1.5rem;
   border-bottom: 3px solid var(--color-accent);
+  position: sticky;
+  top: 0;
+  z-index: 20;
 }
 
 .app-nav .brand {

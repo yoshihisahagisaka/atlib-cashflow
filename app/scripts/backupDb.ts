@@ -5,7 +5,9 @@ import { openDb, runMigrations } from '../src/db/db';
 import { ContractRepo } from '../src/services/contractRepo';
 import { ForecastSettingsRepo } from '../src/services/forecastSettingsRepo';
 import { ActualsRepo } from '../src/services/actualsRepo';
+import { CategoryCostTypeRepo } from '../src/services/categoryCostTypeRepo';
 import { computeMonthlySummaries } from '../src/domain/cashflowContract';
+import type { CostType } from '../src/domain/stracAnalysis';
 import { monthsInWindow } from '../src/lib/monthUtils';
 import { buildWorkbook } from '../src/services/excelExportService';
 
@@ -38,13 +40,16 @@ async function run(): Promise<void> {
   const contractRepo = new ContractRepo(db);
   const forecastSettingsRepo = new ForecastSettingsRepo(db);
   const actualsRepo = new ActualsRepo(db);
+  const categoryCostTypeRepo = new CategoryCostTypeRepo(db);
   const settings = forecastSettingsRepo.get();
   if (settings) {
     const contracts = contractRepo.list();
     const months = monthsInWindow(settings.startMonth, settings.windowMonths);
     const actuals = actualsRepo.listForMonths(months);
     const summaries = computeMonthlySummaries(contracts, months, settings.openingBalance, actuals);
-    const buffer = await buildWorkbook({ contracts, settings, months, summaries });
+    const costTypeByCategory: Record<string, CostType> = {};
+    for (const c of categoryCostTypeRepo.list()) costTypeByCategory[c.category] = c.costType;
+    const buffer = await buildWorkbook({ contracts, settings, months, summaries, costTypeByCategory });
     const xlsxPath = path.join(backupsDir, `cashflow_${ts}.xlsx`);
     fs.writeFileSync(xlsxPath, Buffer.from(buffer));
     console.log(`Excelスナップショット: ${xlsxPath}`);

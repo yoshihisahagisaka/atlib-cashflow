@@ -89,11 +89,18 @@ function parseCsvFull(text: string): string[][] {
  * 資金繰り表は「実際にいつ・いくらお金が動いたか」が本質なので、日付は発生日ではなく支払日を使う
  * （発生日と支払日は月をまたぐことが多い＝実データで792件中284件で月が異なっていた）。支払日が
  * 空欄の取引はまだ入出金が確定していないため実績としては扱わない（支払が確定した時点の再取込で
- * 反映される）。
+ * 反映される）。同様に、支払日が入力済みでもそれが未来日（referenceDateより後）の取引は、家賃の
+ * 口座振替のようにfreee側で先に予定登録されているだけでまだ実際にはお金が動いていないため除外する
+ * （でないと未確定の未来月が「実績」として月次資金繰り表に表示されてしまう）。
  * 金額は税込のまま資金繰り表の実績として使う（契約マスタも税込み基準に統一済み）。
  * 「振替」等、収支区分が収入/支出以外の行はキャッシュフローに影響しないため除外する。
  */
-export function parseFreeeTransactionRows(csvText: string): FreeeTransactionRow[] {
+export function parseFreeeTransactionRows(csvText: string, referenceDate: Date = new Date()): FreeeTransactionRow[] {
+  const todayStr = [
+    referenceDate.getFullYear(),
+    String(referenceDate.getMonth() + 1).padStart(2, '0'),
+    String(referenceDate.getDate()).padStart(2, '0'),
+  ].join('-');
   const rows = parseCsvFull(csvText);
   const headerIdx = rows.findIndex((r) => r[COL.balanceType] === HEADER_COL);
   if (headerIdx === -1) {
@@ -124,8 +131,10 @@ export function parseFreeeTransactionRows(csvText: string): FreeeTransactionRow[
     if (!freeeCategory) continue; // 空行・セクション区切り
     if (lastBalanceType !== '収入' && lastBalanceType !== '支出') continue;
 
-    const dateMatch = lastPayDate.match(/^(\d{4})\/(\d{2})\//);
+    const dateMatch = lastPayDate.match(/^(\d{4})\/(\d{2})\/(\d{2})/);
     if (!dateMatch) continue; // 支払日未確定（未払い）の取引はまだ実績にしない
+    const payDateStr = `${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}`;
+    if (payDateStr > todayStr) continue; // 支払日が未来＝予定登録のみでまだ入出金されていない
 
     const amountGross = Number(rawAmount);
     if (!Number.isFinite(amountGross)) continue;

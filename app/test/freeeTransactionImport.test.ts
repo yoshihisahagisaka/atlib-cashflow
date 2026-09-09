@@ -102,6 +102,30 @@ describe('parseFreeeTransactionRows', () => {
     expect(parseFreeeTransactionRows(csv)).toEqual([]);
   });
 
+  it('excludes a transaction whose 支払日 is still in the future relative to referenceDate (freee側で先に予定登録されただけでまだ入出金されていない)', () => {
+    const csv = [
+      HEADER,
+      // 地代家賃の口座振替がfreeeに来月分まで予定登録済みだが、まだ実際には引き落とされていないケース
+      '支出,,2026/08/25,,大家株式会社,地代家賃,課対仕入10%,220000,内税,20000,9月分家賃,,,,2026/09/27,,',
+      '',
+    ].join('\r\n');
+
+    expect(parseFreeeTransactionRows(csv, new Date(2026, 7, 26))).toEqual([]);
+  });
+
+  it('still includes a transaction whose 支払日 is today (referenceDate当日は確定済み扱い)', () => {
+    const csv = [
+      HEADER,
+      '支出,,2026/08/25,,大家株式会社,地代家賃,課対仕入10%,220000,内税,20000,8月分家賃,,,,2026/08/26,,',
+      '',
+    ].join('\r\n');
+
+    const rows = parseFreeeTransactionRows(csv, new Date(2026, 7, 26));
+    expect(rows).toEqual([
+      { yearMonth: '2026-08', freeeCategory: '地代家賃', counterparty: '大家株式会社', amount: -220_000, note: '8月分家賃' },
+    ]);
+  });
+
   it('handles quoted embedded newlines in 備考 without corrupting row boundaries', () => {
     const csv = [
       HEADER,
